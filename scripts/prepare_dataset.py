@@ -181,17 +181,24 @@ class ClosedVocabulary:
             self.token2id[token] = idx
             self.id2token[idx] = token
             
+    def _split(self, text: str) -> List[str]:
+        """
+        Split into words/punctuation. Words that already exist in the vocab with
+        their exact casing (the uppercase bin tokens, e.g. PEAK_Q_HIGH) are kept
+        as-is; everything else is lowercased.
+        """
+        words = re.findall(r"[\w']+|[.,!?;()—–≥<>]", text)
+        return [w if w in self.token2id else w.lower() for w in words]
+
     def fit_text_corpus(self, texts: List[str]):
         """Tokenize text into words/punctuation and populate closed lexicon."""
         for text in texts:
-            words = re.findall(r"[\w']+|[.,!?;()—–≥<>]", text.lower())
-            for w in words:
+            for w in self._split(text):
                 self._add_token(w)
                 
     def encode(self, text: str) -> List[int]:
-        words = re.findall(r"[\w']+|[.,!?;()—–≥<>]", text.lower())
         unk_id = self.token2id[SPECIAL_TOKENS["unknown"]]
-        return [self.token2id.get(w, unk_id) for w in words]
+        return [self.token2id.get(w, unk_id) for w in self._split(text)]
         
     def decode(self, ids: List[int]) -> str:
         tokens = [self.id2token.get(i, SPECIAL_TOKENS["unknown"]) for i in ids]
@@ -250,9 +257,10 @@ def prepare_flood_dataset():
         
     # 2. Build Closed Vocabulary
     vocab = ClosedVocabulary()
+    # Only the templated (binned) descriptions are fitted: they are the training
+    # targets and contain no split-specific numbers. Fitting raw descriptions
+    # would leak held-out-year numbers into the vocabulary.
     vocab.fit_text_corpus(all_binned_descriptions)
-    # Also fit raw descriptions if needed for compatibility
-    vocab.fit_text_corpus([s["raw_description"] for s in parsed_samples])
     print(f"Closed Vocabulary size: {len(vocab)} unique domain tokens")
     
     # Save vocabulary

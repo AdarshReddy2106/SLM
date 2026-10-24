@@ -91,7 +91,10 @@ class FloodTokenizer:
         Returns:
             List of integer token IDs.
         """
-        words = self._word_pattern.findall(text.lower())
+        words = self._word_pattern.findall(text)
+        # Exact-case hits (uppercase bin tokens like PEAK_Q_HIGH) are kept;
+        # everything else is lowercased.
+        words = [w if w in self.token2id else w.lower() for w in words]
         return [self.token2id.get(w, self.unk_id) for w in words]
 
     def decode(self, ids: List[int], skip_special: bool = True) -> str:
