@@ -392,29 +392,34 @@ class FloodSLM(nn.Module):
         hydro_present: Optional[torch.Tensor] = None,
         text_targets: Optional[torch.Tensor] = None,   # (B, text_len+1)
         text_lengths: Optional[torch.Tensor] = None,    # (B,) actual lengths
+        targets: Optional[torch.Tensor] = None,         # Convenience alias for text_targets
     ) -> Dict[str, torch.Tensor]:
         """
         Full forward pass.
 
         Args:
             text_token_ids:  (B, text_len) raw text tokens (no prefix).
-            image_tokens:    (B, 16, 16)  long — depth class grid.  None if missing.
-            image_densities: (B, 16, 16)  float — flooded fraction.  None if missing.
-            hydro_series:    (B, 128)     float — normalised discharge.  None if missing.
-            hydro_summary:   (B, 8)       float — summary scalars.  None if missing.
-            image_present:   (B,) 1=present, 0=missing.  None → modality dropout in
+            image_tokens:    (B, 16, 16)  long -- depth class grid.  None if missing.
+            image_densities: (B, 16, 16)  float -- flooded fraction.  None if missing.
+            hydro_series:    (B, 128)     float -- normalised discharge.  None if missing.
+            hydro_summary:   (B, 8)       float -- summary scalars.  None if missing.
+            image_present:   (B,) 1=present, 0=missing.  None -> modality dropout in
                              training, both-present in eval.
             hydro_present:   (B,) same semantics.
             text_targets:    (B, text_len+1) shifted targets with EOS, padded with -100.
             text_lengths:    (B,) actual text lengths (currently unused; kept for
                              future padding-mask support).
+            targets:         Convenience alias for text_targets.
 
         Returns dict with keys:
             logits      (B, T, V)
             confidence  (B, T)
             hidden_states (B, T, d)
-            loss        scalar — only when *text_targets* is provided
+            loss        scalar -- only when *text_targets* is provided
         """
+        if text_targets is None and targets is not None:
+            text_targets = targets
+
         B = text_token_ids.shape[0]
         device = text_token_ids.device
 
@@ -528,32 +533,41 @@ class FloodSLM(nn.Module):
                 B, cfg.hydro_summary_features, dtype=torch.float32, device=device
             )
 
+        # Precompute multimodal prefix sequence once (images, hydro, special tokens)
+        prefix_seq = self.build_sequence(
+            torch.zeros(B, 0, dtype=torch.long, device=device),
+            image_tokens,
+            image_densities,
+            hydro_series,
+            hydro_summary,
+            img_pres,
+            hyd_pres,
+        )
+        prefix_len = prefix_seq.shape[1]
+
         eos_id = self.special_token_ids.get("eos", -1)
         generated_ids: list[int] = []
         token_confs: list[float] = []
 
         for _step in range(max_new_tokens):
-            # Current text context (empty at step 0)
             if len(generated_ids) == 0:
-                text_in = torch.zeros(B, 0, dtype=torch.long, device=device)
+                h = prefix_seq
             else:
-                text_in = torch.tensor(
-                    [generated_ids], dtype=torch.long, device=device
-                )
+                cur_tokens = torch.tensor([generated_ids], dtype=torch.long, device=device)
+                cur_len = cur_tokens.shape[1]
+                pos = torch.arange(prefix_len, prefix_len + cur_len, device=device)
+                m_ids = self.modality_ids[prefix_len : prefix_len + cur_len]
+                cur_emb = self.drop(self.wte(cur_tokens) + self.wpe(pos) + self.wme(m_ids))
+                h = torch.cat([prefix_seq, cur_emb], dim=1)
 
-            out = self.forward(
-                text_token_ids=text_in,
-                image_tokens=image_tokens,
-                image_densities=image_densities,
-                hydro_series=hydro_series,
-                hydro_summary=hydro_summary,
-                image_present=img_pres,
-                hydro_present=hyd_pres,
-            )
+            # Transformer decoder blocks
+            for block in self.blocks:
+                h = block(h)
 
-            # Last position predicts next token
-            next_logits = out["logits"][:, -1, :] / max(temperature, 1e-5)
-            conf = out["confidence"][:, -1].mean().item()
+            # Only project final token representation through lm_head and confidence_head
+            h_last = self.ln_f(h[:, -1:, :])
+            next_logits = self.lm_head(h_last)[:, 0, :] / max(temperature, 1e-5)
+            conf = self.confidence_head(h_last.detach()).squeeze().item()
 
             # Ban structural tokens from generation
             next_logits[:, self.banned_ids] = -float("inf")

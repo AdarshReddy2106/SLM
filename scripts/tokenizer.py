@@ -37,6 +37,11 @@ class FloodTokenizer:
     5. Pad / truncate batches to a uniform block_size with attention masks.
     """
 
+    @classmethod
+    def load(cls, vocab_path: Optional[Path] = None) -> "FloodTokenizer":
+        """Convenience factory method to load tokenizer from disk."""
+        return cls(vocab_path=vocab_path)
+
     def __init__(self, vocab_path: Optional[Path] = None):
         """
         Load vocabulary from disk.

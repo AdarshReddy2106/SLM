@@ -1,5 +1,5 @@
 """
-evaluate.py — Downstream Hydrological Evaluation & Uncertainty Analysis
+evaluate.py -- Downstream Hydrological Evaluation & Uncertainty Analysis
 ========================================================================
 Evaluates the Multimodal Flood SLM across all three modality configurations:
   1. Both Modalities Present
@@ -7,11 +7,11 @@ Evaluates the Multimodal Flood SLM across all three modality configurations:
   3. Discharge Only (Image Missing)
 
 Computes downstream accuracy against ground truth:
-  • Flood Severity Classification Accuracy & Macro F1
-  • Peak Discharge Bin Accuracy (PEAK_Q_*)
-  • Inundation Extent Bin Accuracy (AREA_*)
-  • Confidence score distribution and explicit Fallback triggers
-  • Graceful degradation analysis
+  - Flood Severity Classification Accuracy & Macro F1
+  - Peak Discharge Bin Accuracy (PEAK_Q_*)
+  - Inundation Extent Bin Accuracy (AREA_*)
+  - Confidence score distribution and explicit Fallback triggers
+  - Graceful degradation analysis
 """
 
 import re
@@ -31,6 +31,7 @@ from scripts.config import (
 from scripts.tokenizer import FloodTokenizer
 from scripts.model import FloodSLM
 from scripts.dataset import create_data_loaders, FloodMultimodalDataset
+from scripts.fact_evaluator import FactEvaluator, extract_all_facts, FACT_SLOTS
 
 
 # ----------------------------------------------------------------------
@@ -39,43 +40,9 @@ from scripts.dataset import create_data_loaders, FloodMultimodalDataset
 class FactExtractor:
     """Extracts structured hydrological facts from model-generated descriptions."""
 
-    SEVERITY_RE = re.compile(r"\b(low|moderate|high|severe|extreme)\s+flood\s+event", re.IGNORECASE)
-    PEAK_Q_RE = re.compile(r"\b(PEAK_Q_[A-Z_]+)\b")
-    AREA_RE = re.compile(r"\b(AREA_[A-Z_]+)\b")
-    DURATION_RE = re.compile(r"\b(DURATION_[A-Z_]+)\b")
-    DEPTH_RE = re.compile(r"\b(shallow|moderate|deep|very deep|extreme|negligible)\b", re.IGNORECASE)
-
     @classmethod
     def extract_facts(cls, text: str) -> Dict[str, Optional[str]]:
-        text_lower = text.lower()
-
-        # Severity
-        sev_match = cls.SEVERITY_RE.search(text)
-        if sev_match:
-            severity = sev_match.group(1).lower()
-        else:
-            # Fallback direct search
-            found_sev = [s for s in SEVERITY_LEVELS if f" {s} " in f" {text_lower} "]
-            severity = found_sev[0] if found_sev else None
-
-        # Peak Q Bin
-        q_match = cls.PEAK_Q_RE.search(text)
-        peak_q_bin = q_match.group(1) if q_match else None
-
-        # Area Bin
-        area_match = cls.AREA_RE.search(text)
-        area_bin = area_match.group(1) if area_match else None
-
-        # Duration Bin
-        dur_match = cls.DURATION_RE.search(text)
-        duration_bin = dur_match.group(1) if dur_match else None
-
-        return {
-            "severity": severity,
-            "peak_q_bin": peak_q_bin,
-            "area_bin": area_bin,
-            "duration_bin": duration_bin,
-        }
+        return extract_all_facts(text)
 
 
 # ----------------------------------------------------------------------
@@ -169,6 +136,7 @@ class HydrologyEvaluator:
         self.tokenizer = tokenizer
         self.device = device
         self.confidence_threshold = confidence_threshold
+        self.fact_evaluator = FactEvaluator()
 
     @torch.no_grad()
     def evaluate_dataset(
@@ -246,6 +214,20 @@ class HydrologyEvaluator:
             })
 
         metrics = compute_metrics(predictions)
+
+        # Batch factual evaluation against ground truth
+        gen_texts = [p["generated_text"] for p in predictions]
+        gt_facts_list = [p["ground_truth"] for p in predictions]
+        ref_texts = [item.get("binned_description") for item in records]
+
+        fact_batch = self.fact_evaluator.evaluate_batch(
+            gen_texts, gt_facts_list, reference_texts=ref_texts
+        )
+        metrics["fact_accuracy"] = fact_batch["overall"]["fact_accuracy"]
+        metrics["hallucination_rate"] = fact_batch["overall"]["hallucination_rate"]
+        metrics["extraction_rate"] = fact_batch["overall"]["extraction_rate"]
+        metrics["fact_report"] = fact_batch
+
         return metrics, predictions
 
 
@@ -259,6 +241,8 @@ def run_evaluation(
     device_name: str = "cuda" if torch.cuda.is_available() else "cpu",
     output_report_path: Optional[Path] = None,
     test_years: Optional[List[int]] = None,
+    max_samples: Optional[int] = None,
+    max_new_tokens: int = 60,
 ) -> Dict[str, Dict[str, float]]:
     device = torch.device(device_name)
 
@@ -290,54 +274,61 @@ def run_evaluation(
     all_predictions: Dict[str, List[Dict[str, Any]]] = {}
 
     scenarios = ["both", "image_only", "hydro_only"]
-    print("=" * 80)
-    print(f"  DOWNSTREAM FACTUAL EVALUATION (Held-out Years: {test_years})")
-    print("=" * 80)
+    sample_info = f"first {max_samples}" if max_samples else f"all {len(test_ds)}"
+    print("=" * 88)
+    print(f"  DOWNSTREAM FACTUAL EVALUATION (Held-out Years: {test_years}, Samples: {sample_info})")
+    print("=" * 88)
 
     for sc in scenarios:
-        metrics, preds = evaluator.evaluate_dataset(test_ds, scenario=sc)
+        metrics, preds = evaluator.evaluate_dataset(
+            test_ds, scenario=sc, max_samples=max_samples, max_new_tokens=max_new_tokens
+        )
         all_metrics[sc] = metrics
         all_predictions[sc] = preds
 
     # Print summary table
-    print(f"{'Scenario':<15s} | {'Sev Acc':<9s} | {'Sev F1':<9s} | {'PeakQ Acc':<10s} | {'Area Acc':<10s} | {'Mean Conf':<10s} | {'Low Conf %':<10s}")
-    print("-" * 85)
+    print(f"{'Scenario':<12s} | {'Sev Acc':<8s} | {'Fact Acc':<9s} | {'Halluc':<8s} | {'PeakQ Acc':<10s} | {'Area Acc':<9s} | {'Mean Conf':<9s} | {'Low Conf %':<10s}")
+    print("-" * 88)
     for sc in scenarios:
         m = all_metrics[sc]
         print(
-            f"{sc:<15s} | "
-            f"{m.get('severity_accuracy', 0.0):.2%}    | "
-            f"{m.get('severity_macro_f1', 0.0):.4f}   | "
-            f"{m.get('peak_q_bin_accuracy', 0.0):.2%}     | "
-            f"{m.get('area_bin_accuracy', 0.0):.2%}     | "
-            f"{m.get('mean_confidence', 0.0):.3f}      | "
+            f"{sc:<12s} | "
+            f"{m.get('severity_accuracy', 0.0):.1%}   | "
+            f"{m.get('fact_accuracy', 0.0):.1%}    | "
+            f"{m.get('hallucination_rate', 0.0):.1%}   | "
+            f"{m.get('peak_q_bin_accuracy', 0.0):.1%}     | "
+            f"{m.get('area_bin_accuracy', 0.0):.1%}    | "
+            f"{m.get('mean_confidence', 0.0):.3f}     | "
             f"{m.get('low_confidence_rate', 0.0):.1%}"
         )
-    print("=" * 80)
+    print("=" * 88)
+
+    # Detailed fact report for the full multimodal configuration
+    print("\n" + evaluator.fact_evaluator.format_report(all_metrics["both"]["fact_report"]))
 
     # Graceful degradation insights
     both_m = all_metrics["both"]
     img_m = all_metrics["image_only"]
     hyd_m = all_metrics["hydro_only"]
 
-    print("\n🔍 Graceful Degradation & Robustness Analysis:")
-    print(f"  • Both Modalities: Full multimodal context delivers highest overall confidence ({both_m['mean_confidence']:.2f}).")
-    print(f"  • Image Only:      Spatial extent accuracy remains resilient ({img_m['area_bin_accuracy']:.1%}), while missing discharge causes peak-Q estimation to degrade gracefully.")
-    print(f"  • Hydro Only:      Discharge timing & peak-Q remain resilient ({hyd_m['peak_q_bin_accuracy']:.1%}), while missing inundation map causes spatial area metrics to degrade gracefully.")
+    print("\n--- Graceful Degradation & Robustness Analysis ---")
+    print(f"  * Both Modalities: Full multimodal context delivers highest overall confidence ({both_m['mean_confidence']:.2f}).")
+    print(f"  * Image Only:      Spatial extent accuracy remains resilient ({img_m['area_bin_accuracy']:.1%}), while missing discharge causes peak-Q estimation to degrade gracefully.")
+    print(f"  * Hydro Only:      Discharge timing & peak-Q remain resilient ({hyd_m['peak_q_bin_accuracy']:.1%}), while missing inundation map causes spatial area metrics to degrade gracefully.")
 
     # Save markdown report if requested
     if output_report_path:
         output_report_path.parent.mkdir(parents=True, exist_ok=True)
         with open(output_report_path, "w", encoding="utf-8") as f:
-            f.write("# 🌊 Multimodal Flood SLM — Downstream Evaluation Report\n\n")
-            f.write("| Scenario | Severity Acc | Severity Macro F1 | Peak Q Bin Acc | Area Bin Acc | Mean Confidence | Low-Confidence Rate |\n")
-            f.write("|---|---|---|---|---|---|---|\n")
+            f.write("# Multimodal Flood SLM - Downstream Evaluation Report\n\n")
+            f.write("| Scenario | Severity Acc | Fact Acc | Hallucination Rate | Peak Q Bin Acc | Area Bin Acc | Mean Confidence | Low-Confidence Rate |\n")
+            f.write("|---|---|---|---|---|---|---|---|\n")
             for sc in scenarios:
                 m = all_metrics[sc]
                 f.write(
-                    f"| **{sc}** | {m.get('severity_accuracy', 0.0):.2%} | {m.get('severity_macro_f1', 0.0):.4f} | "
-                    f"{m.get('peak_q_bin_accuracy', 0.0):.2%} | {m.get('area_bin_accuracy', 0.0):.2%} | "
-                    f"{m.get('mean_confidence', 0.0):.3f} | {m.get('low_confidence_rate', 0.0):.1%} |\n"
+                    f"| **{sc}** | {m.get('severity_accuracy', 0.0):.1%} | {m.get('fact_accuracy', 0.0):.1%} | "
+                    f"{m.get('hallucination_rate', 0.0):.1%} | {m.get('peak_q_bin_accuracy', 0.0):.1%} | "
+                    f"{m.get('area_bin_accuracy', 0.0):.1%} | {m.get('mean_confidence', 0.0):.3f} | {m.get('low_confidence_rate', 0.0):.1%} |\n"
                 )
             f.write("\n## Sample Predictions & Fallbacks\n\n")
             for sc in scenarios:
@@ -362,6 +353,8 @@ if __name__ == "__main__":
     parser.add_argument("--vocab_path", type=str, default=str(DATA_DIR / "vocab.json"), help="Vocab path")
     parser.add_argument("--output_report", type=str, default=str(LOGS_DIR / "evaluation_report.md"), help="Report output path")
     parser.add_argument("--device", type=str, default="cuda" if torch.cuda.is_available() else "cpu", help="Device")
+    parser.add_argument("--max_samples", type=int, default=None, help="Max test samples to evaluate (default: all)")
+    parser.add_argument("--max_new_tokens", type=int, default=50, help="Max new tokens to generate")
     args = parser.parse_args()
 
     run_evaluation(
@@ -370,4 +363,6 @@ if __name__ == "__main__":
         vocab_path=Path(args.vocab_path),
         device_name=args.device,
         output_report_path=Path(args.output_report),
+        max_samples=args.max_samples,
+        max_new_tokens=args.max_new_tokens,
     )

@@ -1,0 +1,481 @@
+"""
+fact_evaluator.py ? Rule-Based Factual Evaluation for Flood SLM
+================================================================
+Extracts structured hydrological facts from generated text descriptions
+and compares them against ground truth to measure factual accuracy,
+hallucination rates, and per-category F1 scores.
+
+The 5 facts extracted from every generated description:
+  1. Severity      ? "moderate", "high", "severe", "extreme", "low"
+  2. Peak Q Bin    ? "PEAK_Q_VERY_LOW" .. "PEAK_Q_EXTREME"
+  3. Duration Bin  ? "DURATION_SHORT" / "DURATION_STANDARD" / "DURATION_PROLONGED"
+  4. Area Bin      ? "AREA_MINIMAL" .. "AREA_SEVERE"
+  5. Dominant Depth ? "deep", "shallow", "moderate", "very deep", "extreme"
+
+Usage:
+  evaluator = FactEvaluator()
+  result    = evaluator.evaluate_single(generated_text, ground_truth_facts)
+  report    = evaluator.evaluate_batch(gen_texts, gt_facts_list)
+"""
+
+import re
+from collections import defaultdict
+from typing import Dict, List, Optional, Tuple
+
+from scripts.config import (
+    PEAK_Q_BINS, FLOODED_PCT_BINS, DURATION_BINS,
+    SEVERITY_LEVELS, DEPTH_CLASSES,
+)
+
+
+# ??????????????????????????????????????????????????????????????????????
+# 1. FACT EXTRACTION ? Regex parsers for each factual slot
+# ??????????????????????????????????????????????????????????????????????
+
+# All valid category tokens the model can emit
+VALID_PEAK_Q_BINS = {b[2] for b in PEAK_Q_BINS}
+VALID_AREA_BINS = {b[2] for b in FLOODED_PCT_BINS}
+VALID_DURATION_BINS = {b[2] for b in DURATION_BINS}
+VALID_SEVERITIES = set(SEVERITY_LEVELS)
+VALID_DEPTH_NAMES = {v["name"] for v in DEPTH_CLASSES.values() if v["name"] != "unflooded"}
+# "very_deep" appears as "very deep" in text
+VALID_DEPTH_NAMES_TEXT = {"shallow", "moderate", "deep", "very deep", "extreme", "negligible"}
+
+
+def extract_severity(text: str) -> Optional[str]:
+    """Extract severity from 'This is a <severity> flood event.'"""
+    m = re.search(r"this\s+is\s+(?:a|an)\s+(\w+)\s+flood\s+event", text, re.IGNORECASE)
+    if m:
+        sev = m.group(1).lower()
+        if sev in VALID_SEVERITIES:
+            return sev
+    return None
+
+
+def extract_peak_q_bin(text: str) -> Optional[str]:
+    """Extract peak discharge bin from 'categorized as PEAK_Q_xxx'."""
+    m = re.search(r"categorized\s+as\s+(PEAK_Q_\w+)", text)
+    if m:
+        token = m.group(1)
+        if token in VALID_PEAK_Q_BINS:
+            return token
+    # Fallback: search for any PEAK_Q token anywhere
+    for token in VALID_PEAK_Q_BINS:
+        if token in text:
+            return token
+    return None
+
+
+def extract_duration_bin(text: str) -> Optional[str]:
+    """Extract duration bin from 'with a DURATION_xxx event hydrograph'."""
+    m = re.search(r"(?:with\s+a\s+)?(DURATION_\w+)\s+(?:event\s+)?hydrograph", text)
+    if m:
+        token = m.group(1)
+        if token in VALID_DURATION_BINS:
+            return token
+    for token in VALID_DURATION_BINS:
+        if token in text:
+            return token
+    return None
+
+
+def extract_area_bin(text: str) -> Optional[str]:
+    """Extract inundation area bin from 'basin is AREA_xxx'."""
+    m = re.search(r"basin\s+is\s+(AREA_\w+)", text)
+    if m:
+        token = m.group(1)
+        if token in VALID_AREA_BINS:
+            return token
+    for token in VALID_AREA_BINS:
+        if token in text:
+            return token
+    return None
+
+
+def extract_dominant_depth(text: str) -> Optional[str]:
+    """Extract dominant depth class from 'zones is <depth> (' or similar."""
+    m = re.search(r"zones\s+is\s+((?:very\s+)?[\w]+)\s*\(", text, re.IGNORECASE)
+    if m:
+        depth = m.group(1).strip().lower()
+        if depth in VALID_DEPTH_NAMES_TEXT:
+            return depth
+    # Broader fallback
+    for name in ("very deep", "extreme", "deep", "moderate", "shallow", "negligible"):
+        if re.search(rf"depth\s+(?:across\s+)?(?:flooded\s+)?zones\s+is\s+{name}", text, re.IGNORECASE):
+            return name
+    return None
+
+
+# Map text depth names to internal class names used in ground_truth_facts
+_DEPTH_TEXT_TO_CLASS = {
+    "shallow": "class1", "moderate": "class2", "deep": "class3",
+    "very deep": "class4", "extreme": "class5", "negligible": "none",
+}
+_DEPTH_CLASS_TO_TEXT = {v: k for k, v in _DEPTH_TEXT_TO_CLASS.items()}
+
+
+# ??????????????????????????????????????????????????????????????????????
+# 2. SINGLE-SAMPLE EVALUATION
+# ??????????????????????????????????????????????????????????????????????
+
+FACT_SLOTS = ("severity", "peak_q_bin", "duration_bin", "area_bin", "dominant_depth")
+
+
+def extract_all_facts(text: str) -> Dict[str, Optional[str]]:
+    """
+    Parse a generated description and return a dict of extracted facts.
+
+    Returns:
+        Dict with keys from FACT_SLOTS. Values are the extracted token
+        strings, or None if extraction failed (= hallucination / malformed).
+    """
+    return {
+        "severity": extract_severity(text),
+        "peak_q_bin": extract_peak_q_bin(text),
+        "duration_bin": extract_duration_bin(text),
+        "area_bin": extract_area_bin(text),
+        "dominant_depth": extract_dominant_depth(text),
+    }
+
+
+def compare_facts(
+    predicted: Dict[str, Optional[str]],
+    ground_truth: Dict[str, object],
+) -> Dict[str, Dict[str, object]]:
+    """
+    Compare extracted predicted facts against ground truth facts.
+
+    Args:
+        predicted:    Output of extract_all_facts() on the generated text.
+        ground_truth: The 'ground_truth_facts' dict from processed_dataset.pt,
+                      which contains keys: severity, peak_q_bin, area_bin,
+                      dominant_class (note: NOT dominant_depth).
+
+    Returns:
+        Dict[slot_name -> {pred, gt, correct, extracted}]
+    """
+    results = {}
+
+    # Severity
+    gt_sev = ground_truth.get("severity")
+    pred_sev = predicted.get("severity")
+    results["severity"] = {
+        "pred": pred_sev, "gt": gt_sev,
+        "correct": pred_sev == gt_sev if pred_sev is not None else False,
+        "extracted": pred_sev is not None,
+    }
+
+    # Peak Q Bin
+    gt_pq = ground_truth.get("peak_q_bin")
+    pred_pq = predicted.get("peak_q_bin")
+    results["peak_q_bin"] = {
+        "pred": pred_pq, "gt": gt_pq,
+        "correct": pred_pq == gt_pq if pred_pq is not None else False,
+        "extracted": pred_pq is not None,
+    }
+
+    # Duration Bin ? not stored in ground_truth_facts, so we extract from
+    # the reference binned_description if provided, otherwise skip comparison
+    pred_dur = predicted.get("duration_bin")
+    results["duration_bin"] = {
+        "pred": pred_dur, "gt": None,
+        "correct": None,  # filled at batch level if reference text is available
+        "extracted": pred_dur is not None,
+    }
+
+    # Area Bin
+    gt_area = ground_truth.get("area_bin")
+    pred_area = predicted.get("area_bin")
+    results["area_bin"] = {
+        "pred": pred_area, "gt": gt_area,
+        "correct": pred_area == gt_area if pred_area is not None else False,
+        "extracted": pred_area is not None,
+    }
+
+    # Dominant Depth
+    gt_dom_class = ground_truth.get("dominant_class")
+    gt_dom_text = _DEPTH_CLASS_TO_TEXT.get(gt_dom_class)
+    pred_dom = predicted.get("dominant_depth")
+    results["dominant_depth"] = {
+        "pred": pred_dom, "gt": gt_dom_text,
+        "correct": pred_dom == gt_dom_text if pred_dom is not None and gt_dom_text is not None else False,
+        "extracted": pred_dom is not None,
+    }
+
+    return results
+
+
+# ??????????????????????????????????????????????????????????????????????
+# 3. BATCH EVALUATION & METRICS
+# ??????????????????????????????????????????????????????????????????????
+
+class FactEvaluator:
+    """
+    Evaluates a batch of generated flood descriptions against ground truth.
+
+    Computes:
+      - Per-fact extraction rate (did the model produce a parseable fact?)
+      - Per-fact accuracy (of those extracted, how many matched ground truth?)
+      - Overall Fact Accuracy (fraction of all fact slots that are correct)
+      - Hallucination Rate (fraction of extracted facts that are wrong)
+      - Per-category Precision, Recall, F1 for severity and peak_q_bin
+    """
+
+    def evaluate_single(
+        self,
+        generated_text: str,
+        ground_truth_facts: Dict[str, object],
+        reference_text: Optional[str] = None,
+    ) -> Dict[str, Dict[str, object]]:
+        """
+        Evaluate one generated description.
+
+        Args:
+            generated_text:     Decoded model output string.
+            ground_truth_facts: The ground_truth_facts dict from the dataset record.
+            reference_text:     Optional reference binned_description for duration
+                                comparison (since duration_bin is not in gt_facts).
+        Returns:
+            Per-slot comparison dict from compare_facts(), with duration filled
+            if reference_text is provided.
+        """
+        predicted = extract_all_facts(generated_text)
+        result = compare_facts(predicted, ground_truth_facts)
+
+        # Fill in duration ground truth from reference text if available
+        if reference_text is not None:
+            ref_facts = extract_all_facts(reference_text)
+            gt_dur = ref_facts.get("duration_bin")
+            result["duration_bin"]["gt"] = gt_dur
+            pred_dur = result["duration_bin"]["pred"]
+            result["duration_bin"]["correct"] = (
+                pred_dur == gt_dur if pred_dur is not None and gt_dur is not None else False
+            )
+
+        return result
+
+    def evaluate_batch(
+        self,
+        generated_texts: List[str],
+        ground_truth_facts_list: List[Dict[str, object]],
+        reference_texts: Optional[List[str]] = None,
+    ) -> Dict[str, object]:
+        """
+        Evaluate a batch of generated descriptions and compute aggregate metrics.
+
+        Args:
+            generated_texts:        List of decoded generated strings.
+            ground_truth_facts_list: Corresponding ground truth fact dicts.
+            reference_texts:         Optional list of reference descriptions.
+
+        Returns:
+            Dict containing:
+              - "per_sample": list of per-sample comparison results
+              - "per_fact":   per-slot {extraction_rate, accuracy, n_correct, n_extracted, n_total}
+              - "overall":    {fact_accuracy, hallucination_rate, extraction_rate}
+              - "classification": per-category P/R/F1 for severity and peak_q_bin
+        """
+        n = len(generated_texts)
+        assert n == len(ground_truth_facts_list), "Mismatched lengths"
+        if reference_texts is not None:
+            assert n == len(reference_texts), "Mismatched reference_texts length"
+
+        per_sample = []
+        for i in range(n):
+            ref = reference_texts[i] if reference_texts is not None else None
+            result = self.evaluate_single(generated_texts[i], ground_truth_facts_list[i], ref)
+            per_sample.append(result)
+
+        # ?? Per-fact aggregation ??
+        per_fact = {}
+        for slot in FACT_SLOTS:
+            extracted = sum(1 for s in per_sample if s[slot]["extracted"])
+            # Only count correctness where ground truth is available
+            has_gt = [s for s in per_sample if s[slot]["gt"] is not None]
+            correct = sum(1 for s in has_gt if s[slot]["correct"])
+            n_with_gt = len(has_gt)
+
+            per_fact[slot] = {
+                "n_total": n,
+                "n_with_gt": n_with_gt,
+                "n_extracted": extracted,
+                "n_correct": correct,
+                "extraction_rate": extracted / n if n > 0 else 0.0,
+                "accuracy": correct / n_with_gt if n_with_gt > 0 else 0.0,
+            }
+
+        # ?? Overall aggregation ??
+        total_slots = 0
+        total_correct = 0
+        total_extracted = 0
+        total_wrong = 0
+        for slot in FACT_SLOTS:
+            pf = per_fact[slot]
+            total_slots += pf["n_with_gt"]
+            total_correct += pf["n_correct"]
+            total_extracted += min(pf["n_extracted"], pf["n_with_gt"])
+            total_wrong += min(pf["n_extracted"], pf["n_with_gt"]) - pf["n_correct"]
+
+        overall = {
+            "fact_accuracy": total_correct / total_slots if total_slots > 0 else 0.0,
+            "hallucination_rate": total_wrong / total_extracted if total_extracted > 0 else 0.0,
+            "extraction_rate": total_extracted / total_slots if total_slots > 0 else 0.0,
+        }
+
+        # ?? Per-category classification metrics (P/R/F1) ??
+        classification = {}
+        for slot, categories in [
+            ("severity", VALID_SEVERITIES),
+            ("peak_q_bin", VALID_PEAK_Q_BINS),
+            ("area_bin", VALID_AREA_BINS),
+        ]:
+            classification[slot] = self._compute_classification_metrics(
+                per_sample, slot, categories
+            )
+
+        return {
+            "per_sample": per_sample,
+            "per_fact": per_fact,
+            "overall": overall,
+            "classification": classification,
+        }
+
+    @staticmethod
+    def _compute_classification_metrics(
+        per_sample: List[Dict],
+        slot: str,
+        categories: set,
+    ) -> Dict[str, Dict[str, float]]:
+        """Compute per-category Precision, Recall, F1 for a multi-class slot."""
+        # Collect (pred, gt) pairs where both exist
+        pairs = []
+        for s in per_sample:
+            pred = s[slot]["pred"]
+            gt = s[slot]["gt"]
+            if pred is not None and gt is not None:
+                pairs.append((pred, gt))
+
+        metrics = {}
+        for cat in sorted(categories):
+            tp = sum(1 for p, g in pairs if p == cat and g == cat)
+            fp = sum(1 for p, g in pairs if p == cat and g != cat)
+            fn = sum(1 for p, g in pairs if p != cat and g == cat)
+
+            precision = tp / (tp + fp) if (tp + fp) > 0 else 0.0
+            recall = tp / (tp + fn) if (tp + fn) > 0 else 0.0
+            f1 = (2 * precision * recall / (precision + recall)) if (precision + recall) > 0 else 0.0
+
+            metrics[cat] = {
+                "precision": round(precision, 4),
+                "recall": round(recall, 4),
+                "f1": round(f1, 4),
+                "support": tp + fn,  # number of ground truth instances
+            }
+
+        # Macro averages
+        cats_with_support = [m for m in metrics.values() if m["support"] > 0]
+        if cats_with_support:
+            macro_p = sum(m["precision"] for m in cats_with_support) / len(cats_with_support)
+            macro_r = sum(m["recall"] for m in cats_with_support) / len(cats_with_support)
+            macro_f1 = sum(m["f1"] for m in cats_with_support) / len(cats_with_support)
+        else:
+            macro_p = macro_r = macro_f1 = 0.0
+
+        metrics["macro_avg"] = {
+            "precision": round(macro_p, 4),
+            "recall": round(macro_r, 4),
+            "f1": round(macro_f1, 4),
+            "support": sum(m["support"] for m in metrics.values() if "support" in m and m != metrics.get("macro_avg")),
+        }
+
+        return metrics
+
+    def format_report(self, report: Dict[str, object]) -> str:
+        """
+        Format the output of evaluate_batch() into a human-readable string.
+        """
+        lines = []
+        lines.append("=" * 72)
+        lines.append("  FLOOD SLM - FACT-BASED EVALUATION REPORT")
+        lines.append("=" * 72)
+
+        # Overall
+        ov = report["overall"]
+        lines.append(f"\n  Overall Fact Accuracy:    {ov['fact_accuracy']:.1%}")
+        lines.append(f"  Hallucination Rate:      {ov['hallucination_rate']:.1%}")
+        lines.append(f"  Extraction Rate:         {ov['extraction_rate']:.1%}")
+
+        # Per-fact table
+        lines.append(f"\n  {'Fact Slot':<20} {'Extracted':>10} {'Correct':>10} {'Accuracy':>10}")
+        lines.append("  " + "-" * 52)
+        for slot in FACT_SLOTS:
+            pf = report["per_fact"][slot]
+            acc_str = f"{pf['accuracy']:.1%}" if pf["n_with_gt"] > 0 else "N/A"
+            lines.append(
+                f"  {slot:<20} {pf['n_extracted']:>6}/{pf['n_total']:<4}"
+                f" {pf['n_correct']:>6}/{pf['n_with_gt']:<4}"
+                f" {acc_str:>9}"
+            )
+
+        # Classification reports
+        for slot in ("severity", "peak_q_bin", "area_bin"):
+            if slot in report["classification"]:
+                cm = report["classification"][slot]
+                lines.append(f"\n  Classification: {slot}")
+                lines.append(f"  {'Category':<22} {'Prec':>6} {'Rec':>6} {'F1':>6} {'Support':>8}")
+                lines.append("  " + "-" * 50)
+                for cat, m in cm.items():
+                    lines.append(
+                        f"  {cat:<22} {m['precision']:>6.2f} {m['recall']:>6.2f}"
+                        f" {m['f1']:>6.2f} {m['support']:>8}"
+                    )
+
+        lines.append("\n" + "=" * 72)
+        return "\n".join(lines)
+
+
+# ??????????????????????????????????????????????????????????????????????
+# 4. SMOKE TEST:  python -m scripts.fact_evaluator
+# ??????????????????????????????????????????????????????????????????????
+if __name__ == "__main__":
+    import torch
+    from scripts.config import DATA_DIR
+
+    print("Loading dataset...")
+    data = torch.load(DATA_DIR / "processed_dataset.pt", weights_only=False)
+    records = data["records"]
+
+    evaluator = FactEvaluator()
+
+    # ?? Test 1: Perfect reproduction (use reference text as "generated") ??
+    print("\n--- Test 1: Perfect Match (generated = reference) ---")
+    gen_texts = [r["binned_description"] for r in records]
+    gt_facts = [r["ground_truth_facts"] for r in records]
+    ref_texts = [r["binned_description"] for r in records]
+
+    report = evaluator.evaluate_batch(gen_texts, gt_facts, ref_texts)
+    print(evaluator.format_report(report))
+
+    # ?? Test 2: Completely wrong (swap all descriptions) ??
+    print("\n--- Test 2: All Wrong (shifted by 1) ---")
+    gen_shifted = gen_texts[1:] + gen_texts[:1]
+    report2 = evaluator.evaluate_batch(gen_shifted, gt_facts, ref_texts)
+    print(f"  Fact Accuracy (shifted): {report2['overall']['fact_accuracy']:.1%}")
+    print(f"  Hallucination Rate:      {report2['overall']['hallucination_rate']:.1%}")
+
+    # ?? Test 3: Malformed / empty output ??
+    print("\n--- Test 3: Empty/Garbage Output ---")
+    garbage = ["flood water bad rain falling heavy damage"] * len(records)
+    report3 = evaluator.evaluate_batch(garbage, gt_facts, ref_texts)
+    print(f"  Extraction Rate: {report3['overall']['extraction_rate']:.1%}")
+    print(f"  Fact Accuracy:   {report3['overall']['fact_accuracy']:.1%}")
+
+    # ?? Test 4: Single sample detailed ??
+    print("\n--- Test 4: Single Sample Detail ---")
+    sample = records[0]
+    result = evaluator.evaluate_single(
+        sample["binned_description"], sample["ground_truth_facts"], sample["binned_description"]
+    )
+    for slot, info in result.items():
+        status = "OK" if info["correct"] else ("WRONG" if info["extracted"] else "MISS")
+        print(f"  {slot:<20} pred={str(info['pred']):<24} gt={str(info['gt']):<24} {status}")
