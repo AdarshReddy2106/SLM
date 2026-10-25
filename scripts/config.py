@@ -94,13 +94,13 @@ class SLMModelConfig:
     Architecture configuration for Multimodal Flood SLM.
     """
     # Core Transformer Decoder
-    d_model: int = 768               # Hidden embedding dimension (GPT-2 style: 768; Large: 1024)
-    n_layer: int = 12                # Transformer decoder blocks
-    n_head: int = 12                 # Multi-head attention heads (d_head = 768/12 = 64)
-    d_ff: int = 3072                 # Feedforward intermediate dimension (4 * d_model)
-    dropout: float = 0.1             # Attention & MLP dropout
-    vocab_size: int = 2048           # Domain-specific closed vocabulary size
-    block_size: int = 768            # Max context window: 256 (image) + 128 (hydro) + 256 (text) + specials
+    d_model: int = 768               # embedding size (represents each token using 768 numbers)
+    n_layer: int = 12                # Number of decoder blocks.Processes information through 12 layers to understand context.
+    n_head: int = 12                 # Number of attention heads.Allows the model to focus on different relationships between tokens.
+    d_ff: int = 3072                 # Feedforward network size.Gives the model more capacity to process information inside each block.
+    dropout: float = 0.1             # Helps reduce overfitting.
+    vocab_size: int = 2048           # The model can represent 2,048 distinct tokens.
+    block_size: int = 768            # Max context window.Limits how many tokens the model can consider together.
 
     # Multimodal Encoders:
     # --- Image (Map) Encoder ---
