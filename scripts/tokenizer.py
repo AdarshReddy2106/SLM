@@ -251,6 +251,29 @@ class FloodTokenizer:
         token_str = SPECIAL_TOKENS[name]
         return self.token2id[token_str]
 
+    def get_special_token_ids(self) -> Dict[str, int]:
+        """
+        Get a mapping of all special token names to their integer token IDs.
+        Includes both canonical short keys and SPECIAL_TOKENS keys.
+        """
+        return {
+            "pad": self.pad_id,
+            "bos": self.bos_id,
+            "eos": self.eos_id,
+            "unk": self.unk_id,
+            "image_start": self.image_start_id,
+            "image_end": self.image_end_id,
+            "hydro_start": self.hydro_start_id,
+            "hydro_end": self.hydro_end_id,
+            "desc_start": self.desc_start_id,
+            "missing_image": self.missing_image_id,
+            "missing_hydro": self.missing_hydro_id,
+            "pad_token": self.pad_id,
+            "bos_token": self.bos_id,
+            "eos_token": self.eos_id,
+            "unknown": self.unk_id,
+        }
+
     def __len__(self) -> int:
         """Return vocabulary size."""
         return self.vocab_size
