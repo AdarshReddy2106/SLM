@@ -81,6 +81,8 @@ def evaluate_scenarios(
         )
 
         total_loss = 0.0
+        total_lm = 0.0
+        total_conf = 0.0
         total_batches = 0
 
         for batch in loader:
@@ -108,10 +110,14 @@ def evaluate_scenarios(
             loss = out["loss"]
             if not torch.isnan(loss):
                 total_loss += loss.item()
+                total_lm += out.get("lm_loss", loss).item()
+                total_conf += out.get("conf_loss", torch.tensor(0.0)).item()
                 total_batches += 1
 
         val_dataset.fixed_mode = None
         results[mode] = total_loss / max(total_batches, 1)
+        results[f"{mode}_lm"] = total_lm / max(total_batches, 1)
+        results[f"{mode}_conf"] = total_conf / max(total_batches, 1)
 
     return results
 
@@ -134,6 +140,7 @@ def train(args: argparse.Namespace):
     print(f"Device:                 {device}")
     print(f"Seed:                   {args.seed}")
     print(f"Modality Dropout Prob:  {args.modality_dropout_prob:.2f}")
+    print(f"Confidence Loss Weight: {args.confidence_weight:.3f}")
     print(f"Max Iterations:         {args.max_iters}")
     print(f"Batch Size (Accum):     {args.batch_size} (effective {args.batch_size * args.gradient_accumulation_steps})")
     print(f"Peak Learning Rate:     {args.learning_rate}")
@@ -192,6 +199,8 @@ def train(args: argparse.Namespace):
             param_group["lr"] = lr
 
         accum_loss = 0.0
+        accum_lm_loss = 0.0
+        accum_conf_loss = 0.0
         optimizer.zero_grad(set_to_none=True)
 
         for micro_step in range(args.gradient_accumulation_steps):
@@ -227,9 +236,14 @@ def train(args: argparse.Namespace):
                 text_lengths=text_lengths,
             )
 
-            loss = out["loss"] / args.gradient_accumulation_steps
+            # Combine losses with configurable confidence weight
+            lm_loss = out["lm_loss"] if "lm_loss" in out else out["loss"]
+            conf_loss = out.get("conf_loss", torch.tensor(0.0, device=device))
+            loss = (lm_loss + args.confidence_weight * conf_loss) / args.gradient_accumulation_steps
             loss.backward()
             accum_loss += loss.item()
+            accum_lm_loss = accum_lm_loss + lm_loss.item() / args.gradient_accumulation_steps
+            accum_conf_loss = accum_conf_loss + conf_loss.item() / args.gradient_accumulation_steps
 
         # Gradient clipping
         if args.grad_clip > 0.0:
@@ -251,7 +265,7 @@ def train(args: argparse.Namespace):
 
             print(
                 f"Iter {iter_num:4d}/{args.max_iters} | "
-                f"Train Loss: {accum_loss:.4f} | "
+                f"Loss: {accum_loss:.4f} (LM: {accum_lm_loss:.4f}, Conf: {accum_conf_loss:.4f}) | "
                 f"LR: {lr:.2e} | "
                 f"Modalities: [Both: {pct_both:.1f}%, Img-Only: {pct_img:.1f}%, Hydro-Only: {pct_hyd:.1f}%] | "
                 f"Speed: {args.log_interval / max(elapsed, 1e-4):.2f} it/s"
@@ -351,6 +365,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--eval_interval", type=int, default=50, help="Evaluation interval")
     parser.add_argument("--log_interval", type=int, default=10, help="Console log interval")
     parser.add_argument("--modality_dropout_prob", type=float, default=0.20, help="Probability of dropping each modality")
+    parser.add_argument("--confidence_weight", type=float, default=0.1, help="Weight for confidence calibration loss")
     parser.add_argument("--seed", type=int, default=42, help="Random seed for reproducibility")
     parser.add_argument("--device", type=str, default="cuda" if torch.cuda.is_available() else "cpu", help="Device to use")
     parser.add_argument("--dataset_path", type=str, default=str(DATA_DIR / "processed_dataset.pt"), help="Processed dataset path")

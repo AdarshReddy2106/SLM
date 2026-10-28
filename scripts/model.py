@@ -447,7 +447,7 @@ class FloodSLM(nn.Module):
         h = self.ln_f(h)
 
         logits = self.lm_head(h)                                                # (B, T, V)
-        confidence = self.confidence_head(h.detach()).squeeze(-1)                # (B, T)
+        confidence = self.confidence_head(h).squeeze(-1)                        # (B, T)
 
         result: Dict[str, torch.Tensor] = {
             "logits": logits,
@@ -466,12 +466,31 @@ class FloodSLM(nn.Module):
                 text_targets = text_targets[:, :pred_end - pred_start]
 
             pred_logits = logits[:, pred_start:pred_end, :]
-            loss = F.cross_entropy(
+            lm_loss = F.cross_entropy(
                 pred_logits.reshape(-1, self.cfg.vocab_size),
                 text_targets.reshape(-1),
                 ignore_index=-100,
             )
-            result["loss"] = loss
+            result["lm_loss"] = lm_loss
+
+            # --- Confidence calibration loss (self-supervised) ---
+            # Target: 1.0 when the model's argmax == ground-truth token, 0.0 otherwise.
+            # We only compute this over valid (non-padded) text positions.
+            with torch.no_grad():
+                pred_ids = pred_logits.argmax(dim=-1)                            # (B, text_len)
+                valid_mask = text_targets != -100                                # (B, text_len)
+                correctness = (pred_ids == text_targets).float()                 # (B, text_len)
+
+            pred_conf = confidence[:, pred_start:pred_end]                       # (B, text_len)
+            # BCE only on valid (non-padded) positions
+            conf_loss = F.binary_cross_entropy(
+                pred_conf[valid_mask],
+                correctness[valid_mask],
+            )
+            result["conf_loss"] = conf_loss
+
+            # Combined loss (default weight; train.py can override)
+            result["loss"] = lm_loss + 0.1 * conf_loss
 
         return result
 
