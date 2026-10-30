@@ -25,7 +25,7 @@ import numpy as np
 
 from scripts.config import (
     DATA_DIR, CHECKPOINTS_DIR, LOGS_DIR,
-    SEVERITY_LEVELS, PEAK_Q_BINS, FLOODED_PCT_BINS, DURATION_BINS,
+    SEVERITY_LEVELS, PEAK_Q_BINS, FLOODED_PCT_BINS,
     default_model
 )
 from scripts.tokenizer import FloodTokenizer

@@ -64,12 +64,6 @@ FLOODED_PCT_BINS = [
     (9.5, float("inf"), "AREA_SEVERE"),
 ]
 
-DURATION_BINS = [
-    (0, 130, "DURATION_SHORT"),
-    (130, 160, "DURATION_STANDARD"),
-    (160, float("inf"), "DURATION_PROLONGED"),
-]
-
 
 # ==============================================================================
 # 4. HARDWARE & COMPUTE CONFIGURATION

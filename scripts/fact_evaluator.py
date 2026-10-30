@@ -1,16 +1,15 @@
 """
-fact_evaluator.py ? Rule-Based Factual Evaluation for Flood SLM
+fact_evaluator.py — Rule-Based Factual Evaluation for Flood SLM
 ================================================================
 Extracts structured hydrological facts from generated text descriptions
 and compares them against ground truth to measure factual accuracy,
 hallucination rates, and per-category F1 scores.
 
-The 5 facts extracted from every generated description:
-  1. Severity      ? "moderate", "high", "severe", "extreme", "low"
-  2. Peak Q Bin    ? "PEAK_Q_VERY_LOW" .. "PEAK_Q_EXTREME"
-  3. Duration Bin  ? "DURATION_SHORT" / "DURATION_STANDARD" / "DURATION_PROLONGED"
-  4. Area Bin      ? "AREA_MINIMAL" .. "AREA_SEVERE"
-  5. Dominant Depth ? "deep", "shallow", "moderate", "very deep", "extreme"
+The 4 facts extracted from every generated description:
+  1. Severity       -> "moderate", "high", "severe", "extreme", "low"
+  2. Peak Q Bin     -> "PEAK_Q_VERY_LOW" .. "PEAK_Q_EXTREME"
+  3. Area Bin       -> "AREA_MINIMAL" .. "AREA_SEVERE"
+  4. Dominant Depth -> "deep", "shallow", "moderate", "very deep", "extreme"
 
 Usage:
   evaluator = FactEvaluator()
@@ -23,19 +22,18 @@ from collections import defaultdict
 from typing import Dict, List, Optional, Tuple
 
 from scripts.config import (
-    PEAK_Q_BINS, FLOODED_PCT_BINS, DURATION_BINS,
+    PEAK_Q_BINS, FLOODED_PCT_BINS,
     SEVERITY_LEVELS, DEPTH_CLASSES,
 )
 
 
-# ??????????????????????????????????????????????????????????????????????
-# 1. FACT EXTRACTION ? Regex parsers for each factual slot
-# ??????????????????????????????????????????????????????????????????????
+# ----------------------------------------------------------------------
+# 1. FACT EXTRACTION — Regex parsers for each factual slot
+# ----------------------------------------------------------------------
 
 # All valid category tokens the model can emit
 VALID_PEAK_Q_BINS = {b[2] for b in PEAK_Q_BINS}
 VALID_AREA_BINS = {b[2] for b in FLOODED_PCT_BINS}
-VALID_DURATION_BINS = {b[2] for b in DURATION_BINS}
 VALID_SEVERITIES = set(SEVERITY_LEVELS)
 VALID_DEPTH_NAMES = {v["name"] for v in DEPTH_CLASSES.values() if v["name"] != "unflooded"}
 # "very_deep" appears as "very deep" in text
@@ -61,19 +59,6 @@ def extract_peak_q_bin(text: str) -> Optional[str]:
             return token
     # Fallback: search for any PEAK_Q token anywhere
     for token in VALID_PEAK_Q_BINS:
-        if token in text:
-            return token
-    return None
-
-
-def extract_duration_bin(text: str) -> Optional[str]:
-    """Extract duration bin from 'with a DURATION_xxx event hydrograph'."""
-    m = re.search(r"(?:with\s+a\s+)?(DURATION_\w+)\s+(?:event\s+)?hydrograph", text)
-    if m:
-        token = m.group(1)
-        if token in VALID_DURATION_BINS:
-            return token
-    for token in VALID_DURATION_BINS:
         if token in text:
             return token
     return None
@@ -114,11 +99,11 @@ _DEPTH_TEXT_TO_CLASS = {
 _DEPTH_CLASS_TO_TEXT = {v: k for k, v in _DEPTH_TEXT_TO_CLASS.items()}
 
 
-# ??????????????????????????????????????????????????????????????????????
+# ----------------------------------------------------------------------
 # 2. SINGLE-SAMPLE EVALUATION
-# ??????????????????????????????????????????????????????????????????????
+# ----------------------------------------------------------------------
 
-FACT_SLOTS = ("severity", "peak_q_bin", "duration_bin", "area_bin", "dominant_depth")
+FACT_SLOTS = ("severity", "peak_q_bin", "area_bin", "dominant_depth")
 
 
 def extract_all_facts(text: str) -> Dict[str, Optional[str]]:
@@ -132,7 +117,6 @@ def extract_all_facts(text: str) -> Dict[str, Optional[str]]:
     return {
         "severity": extract_severity(text),
         "peak_q_bin": extract_peak_q_bin(text),
-        "duration_bin": extract_duration_bin(text),
         "area_bin": extract_area_bin(text),
         "dominant_depth": extract_dominant_depth(text),
     }
@@ -174,15 +158,6 @@ def compare_facts(
         "extracted": pred_pq is not None,
     }
 
-    # Duration Bin ? not stored in ground_truth_facts, so we extract from
-    # the reference binned_description if provided, otherwise skip comparison
-    pred_dur = predicted.get("duration_bin")
-    results["duration_bin"] = {
-        "pred": pred_dur, "gt": None,
-        "correct": None,  # filled at batch level if reference text is available
-        "extracted": pred_dur is not None,
-    }
-
     # Area Bin
     gt_area = ground_truth.get("area_bin")
     pred_area = predicted.get("area_bin")
@@ -205,9 +180,9 @@ def compare_facts(
     return results
 
 
-# ??????????????????????????????????????????????????????????????????????
+# ----------------------------------------------------------------------
 # 3. BATCH EVALUATION & METRICS
-# ??????????????????????????????????????????????????????????????????????
+# ----------------------------------------------------------------------
 
 class FactEvaluator:
     """
@@ -233,26 +208,13 @@ class FactEvaluator:
         Args:
             generated_text:     Decoded model output string.
             ground_truth_facts: The ground_truth_facts dict from the dataset record.
-            reference_text:     Optional reference binned_description for duration
-                                comparison (since duration_bin is not in gt_facts).
+            reference_text:     Optional reference description (kept for backward compatibility).
+
         Returns:
-            Per-slot comparison dict from compare_facts(), with duration filled
-            if reference_text is provided.
+            Per-slot comparison dict from compare_facts().
         """
         predicted = extract_all_facts(generated_text)
-        result = compare_facts(predicted, ground_truth_facts)
-
-        # Fill in duration ground truth from reference text if available
-        if reference_text is not None:
-            ref_facts = extract_all_facts(reference_text)
-            gt_dur = ref_facts.get("duration_bin")
-            result["duration_bin"]["gt"] = gt_dur
-            pred_dur = result["duration_bin"]["pred"]
-            result["duration_bin"]["correct"] = (
-                pred_dur == gt_dur if pred_dur is not None and gt_dur is not None else False
-            )
-
-        return result
+        return compare_facts(predicted, ground_truth_facts)
 
     def evaluate_batch(
         self,

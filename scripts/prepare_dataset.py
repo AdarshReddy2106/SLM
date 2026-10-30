@@ -22,7 +22,7 @@ if hasattr(sys.stdout, "reconfigure"):
 
 from scripts.config import (
     PROJECT_ROOT, DATA_DIR, IMAGES_DIR, MANIFEST_CSV,
-    DEPTH_CLASSES, SEVERITY_LEVELS, PEAK_Q_BINS, FLOODED_PCT_BINS, DURATION_BINS,
+    DEPTH_CLASSES, SEVERITY_LEVELS, PEAK_Q_BINS, FLOODED_PCT_BINS,
     SPECIAL_TOKENS, default_model, default_training
 )
 
@@ -58,7 +58,6 @@ def format_binned_description(sample: Dict[str, Any]) -> str:
     severity = sample["severity_label"]
     q_bin = get_bin(sample["hydro_peak_discharge_cumec"], PEAK_Q_BINS)
     area_bin = get_bin(sample["img_flooded_pct"], FLOODED_PCT_BINS)
-    dur_bin = get_bin(sample["hydro_duration_hours"], DURATION_BINS)
     dominant_depth = sample["img_dominant_class"]
     
     depth_name_map = {
@@ -73,7 +72,7 @@ def format_binned_description(sample: Dict[str, Any]) -> str:
     
     text = (
         f"This is a {severity} flood event. "
-        f"The peak river discharge is categorized as {q_bin} with a {dur_bin} event hydrograph. "
+        f"The peak river discharge is categorized as {q_bin}. "
         f"Inundation extent across the basin is {area_bin}. "
         f"The dominant water depth across flooded zones is {dominant_desc}. "
     )
@@ -169,8 +168,6 @@ class ClosedVocabulary:
         for _, _, b in PEAK_Q_BINS:
             self._add_token(b)
         for _, _, b in FLOODED_PCT_BINS:
-            self._add_token(b)
-        for _, _, b in DURATION_BINS:
             self._add_token(b)
         for s in SEVERITY_LEVELS:
             self._add_token(s)

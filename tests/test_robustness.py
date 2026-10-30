@@ -312,7 +312,7 @@ class TestModalityRobustness(unittest.TestCase):
         """Test fact extraction, hand-calculated accuracy and macro F1, and fallback generation."""
         sample_text = (
             "This is a severe flood event. The peak river discharge is categorized as "
-            "PEAK_Q_EXTREME with a DURATION_STANDARD event hydrograph. "
+            "PEAK_Q_EXTREME. "
             "Inundation extent across the basin is AREA_SEVERE. "
             "The dominant water depth across flooded zones is extreme (≥ 3.0 m)."
         )
@@ -320,7 +320,7 @@ class TestModalityRobustness(unittest.TestCase):
         self.assertEqual(facts["severity"], "severe")
         self.assertEqual(facts["peak_q_bin"], "PEAK_Q_EXTREME")
         self.assertEqual(facts["area_bin"], "AREA_SEVERE")
-        self.assertEqual(facts["duration_bin"], "DURATION_STANDARD")
+        self.assertEqual(facts["dominant_depth"], "extreme")
 
         # Small verifiable example with 3 samples
         # Sample 1: Correct on severity, peak_q, area
