@@ -7,8 +7,8 @@ hallucination rates, and per-category F1 scores.
 
 The 4 facts extracted from every generated description:
   1. Severity       -> "moderate", "high", "severe", "extreme", "low"
-  2. Peak Q Bin     -> "PEAK_Q_VERY_LOW" .. "PEAK_Q_EXTREME"
-  3. Area Bin       -> "AREA_MINIMAL" .. "AREA_SEVERE"
+  2. Peak Q Bin     -> "very low", "low", "moderate", "high", "extreme"
+  3. Area Bin       -> "minimal", "moderate", "extensive", "severe"
   4. Dominant Depth -> "deep", "shallow", "moderate", "very deep", "extreme"
 
 Usage:
@@ -39,6 +39,21 @@ VALID_DEPTH_NAMES = {v["name"] for v in DEPTH_CLASSES.values() if v["name"] != "
 # "very_deep" appears as "very deep" in text
 VALID_DEPTH_NAMES_TEXT = {"shallow", "moderate", "deep", "very deep", "extreme", "negligible"}
 
+# Backward-compatibility maps for legacy uppercase tokens
+LEGACY_PEAK_Q_MAP = {
+    "PEAK_Q_VERY_LOW": "very low",
+    "PEAK_Q_LOW": "low",
+    "PEAK_Q_MODERATE": "moderate",
+    "PEAK_Q_HIGH": "high",
+    "PEAK_Q_EXTREME": "extreme",
+}
+LEGACY_AREA_MAP = {
+    "AREA_MINIMAL": "minimal",
+    "AREA_MODERATE": "moderate",
+    "AREA_EXTENSIVE": "extensive",
+    "AREA_SEVERE": "severe",
+}
+
 
 def extract_severity(text: str) -> Optional[str]:
     """Extract severity from 'This is a <severity> flood event.'"""
@@ -51,29 +66,58 @@ def extract_severity(text: str) -> Optional[str]:
 
 
 def extract_peak_q_bin(text: str) -> Optional[str]:
-    """Extract peak discharge bin from 'categorized as PEAK_Q_xxx'."""
-    m = re.search(r"categorized\s+as\s+(PEAK_Q_\w+)", text)
+    """Extract peak discharge level from 'discharge is <level>' or legacy PEAK_Q_* tokens."""
+    # 1. Primary contextual pattern: anchored on discharge
+    m = re.search(
+        r"(?:peak\s+)?(?:river\s+)?discharge\s+(?:is\s+categorized\s+as|is\s+categorized|is)\s+(very\s+low|extreme|moderate|high|low)",
+        text,
+        re.IGNORECASE,
+    )
     if m:
-        token = m.group(1)
+        token = m.group(1).lower().strip()
         if token in VALID_PEAK_Q_BINS:
             return token
-    # Fallback: search for any PEAK_Q token anywhere
-    for token in VALID_PEAK_Q_BINS:
-        if token in text:
+
+    # 2. Secondary contextual fallback: search for valid discharge token near 'discharge'
+    m2 = re.search(r"discharge[^\.\n;]*?\b(very\s+low|extreme|moderate|high|low)\b", text, re.IGNORECASE)
+    if m2:
+        token = m2.group(1).lower().strip()
+        if token in VALID_PEAK_Q_BINS:
             return token
+
+    # 3. Legacy uppercase tokens fallback for backward compatibility
+    for legacy_tok, mapped_val in LEGACY_PEAK_Q_MAP.items():
+        if legacy_tok in text:
+            return mapped_val
+
     return None
 
 
 def extract_area_bin(text: str) -> Optional[str]:
-    """Extract inundation area bin from 'basin is AREA_xxx'."""
-    m = re.search(r"basin\s+is\s+(AREA_\w+)", text)
+    """Extract inundation extent from 'basin is <extent>' or legacy AREA_* tokens."""
+    # 1. Primary contextual pattern: anchored on basin / inundation extent
+    m = re.search(
+        r"(?:inundation\s+extent[^\.\n;]*?is|extent\s+across\s+the\s+basin\s+is|basin\s+is)\s+(minimal|moderate|extensive|severe)",
+        text,
+        re.IGNORECASE,
+    )
     if m:
-        token = m.group(1)
+        token = m.group(1).lower().strip()
         if token in VALID_AREA_BINS:
             return token
-    for token in VALID_AREA_BINS:
-        if token in text:
+
+    # 2. Secondary contextual fallback: search for valid area token near 'inundation' or 'basin'
+    m2 = re.search(r"(?:inundation|basin)[^\.\n;]*?\b(minimal|moderate|extensive|severe)\b", text, re.IGNORECASE)
+    if m2:
+        token = m2.group(1).lower().strip()
+        if token in VALID_AREA_BINS:
             return token
+
+    # 3. Legacy uppercase tokens fallback for backward compatibility
+    for legacy_tok, mapped_val in LEGACY_AREA_MAP.items():
+        if legacy_tok in text:
+            return mapped_val
+
     return None
 
 

@@ -8,8 +8,8 @@ Evaluates the Multimodal Flood SLM across all three modality configurations:
 
 Computes downstream accuracy against ground truth:
   - Flood Severity Classification Accuracy & Macro F1
-  - Peak Discharge Bin Accuracy (PEAK_Q_*)
-  - Inundation Extent Bin Accuracy (AREA_*)
+  - Peak Discharge Level Accuracy (very low, low, moderate, high, extreme)
+  - Inundation Extent Level Accuracy (minimal, moderate, extensive, severe)
   - Confidence score distribution and explicit Fallback triggers
   - Graceful degradation analysis
 """

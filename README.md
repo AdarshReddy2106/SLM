@@ -103,8 +103,8 @@ python -m scripts.evaluate \
 
 **Evaluated Downstream Metrics**:
 - **Severity Accuracy & Macro F1**: Classification of flood severity (`low`, `moderate`, `high`, `severe`, `extreme`).
-- **Peak Q Bin Accuracy**: Categorization of peak river discharge (`PEAK_Q_VERY_LOW` to `PEAK_Q_EXTREME`).
-- **Area Bin Accuracy**: Inundation extent categorization (`AREA_MINIMAL` to `AREA_SEVERE`).
+- **Peak Q Bin Accuracy**: Categorization of peak river discharge (`very low`, `low`, `moderate`, `high`, `extreme`).
+- **Area Bin Accuracy**: Inundation extent categorization (`minimal`, `moderate`, `extensive`, `severe`).
 - **Mean Confidence & Low-Confidence Rate**: Sequence confidence and percentage of samples triggering uncertainty fallbacks.
 
 ### 4. Running the Robustness Test Suite
@@ -124,8 +124,8 @@ python -m pytest tests/test_robustness.py -v
 | Modality Scenario | Resilient Facts | Degraded Facts | Uncertainty Fallback Behavior |
 |---|---|---|---|
 | **Both Modalities** | Severity, Peak Q, Extent, Depth | None | Full confidence; no fallback needed |
-| **Image Only** (Discharge Missing) | Inundation Extent, Dominant Depth | Peak Q, Duration | Flags hydrograph absence; produces cautious peak flow estimate |
-| **Discharge Only** (Image Missing) | Peak Discharge, Duration, Timing | Spatial Extent, Localized Depth | Flags map absence; produces cautious inundation extent estimate |
+| **Image Only** (Discharge Missing) | Inundation Extent, Dominant Depth | Peak Q | Flags hydrograph absence; produces cautious peak flow estimate |
+| **Discharge Only** (Image Missing) | Peak Discharge, Flow Timing | Spatial Extent, Localized Depth | Flags map absence; produces cautious inundation extent estimate |
 | **Ambiguous / Insufficient Evidence** | Cautious baseline | Severity class | Triggers `[LOW CONFIDENCE]` warning and prompts for additional sensor data |
 
 ---

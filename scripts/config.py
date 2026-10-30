@@ -49,19 +49,20 @@ SEVERITY_LEVELS = ["low", "moderate", "high", "severe", "extreme"]
 # 3.BINS
 # ==============================================================================
 # Avoids out-of-vocabulary digit explosion and hallucination
+# Labels are human-readable natural language (used directly in generated text)
 PEAK_Q_BINS = [
-    (0, 500, "PEAK_Q_VERY_LOW"),
-    (500, 1000, "PEAK_Q_LOW"),
-    (1000, 2000, "PEAK_Q_MODERATE"),
-    (2000, 3500, "PEAK_Q_HIGH"),
-    (3500, float("inf"), "PEAK_Q_EXTREME"),
+    (0, 500, "very low"),
+    (500, 1000, "low"),
+    (1000, 2000, "moderate"),
+    (2000, 3500, "high"),
+    (3500, float("inf"), "extreme"),
 ]
 
 FLOODED_PCT_BINS = [
-    (0.0, 4.0, "AREA_MINIMAL"),
-    (4.0, 7.0, "AREA_MODERATE"),
-    (7.0, 9.5, "AREA_EXTENSIVE"),
-    (9.5, float("inf"), "AREA_SEVERE"),
+    (0.0, 4.0, "minimal"),
+    (4.0, 7.0, "moderate"),
+    (7.0, 9.5, "extensive"),
+    (9.5, float("inf"), "severe"),
 ]
 
 

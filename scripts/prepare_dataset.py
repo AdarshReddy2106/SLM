@@ -72,7 +72,7 @@ def format_binned_description(sample: Dict[str, Any]) -> str:
     
     text = (
         f"This is a {severity} flood event. "
-        f"The peak river discharge is categorized as {q_bin}. "
+        f"The peak river discharge is {q_bin}. "
         f"Inundation extent across the basin is {area_bin}. "
         f"The dominant water depth across flooded zones is {dominant_desc}. "
     )
@@ -164,13 +164,15 @@ class ClosedVocabulary:
         for name, tok in SPECIAL_TOKENS.items():
             self._add_token(tok)
             
-        # Add bin tokens
+        # Add bin words and severity tokens to ensure stable token IDs
         for _, _, b in PEAK_Q_BINS:
-            self._add_token(b)
+            for w in b.split():
+                self._add_token(w.lower())
         for _, _, b in FLOODED_PCT_BINS:
-            self._add_token(b)
+            for w in b.split():
+                self._add_token(w.lower())
         for s in SEVERITY_LEVELS:
-            self._add_token(s)
+            self._add_token(s.lower())
             
     def _add_token(self, token: str):
         if token not in self.token2id:
@@ -180,9 +182,8 @@ class ClosedVocabulary:
             
     def _split(self, text: str) -> List[str]:
         """
-        Split into words/punctuation. Words that already exist in the vocab with
-        their exact casing (the uppercase bin tokens, e.g. PEAK_Q_HIGH) are kept
-        as-is; everything else is lowercased.
+        Split into words/punctuation. Special tokens existing in the vocab are
+        preserved as-is; all other text is lowercased.
         """
         words = re.findall(r"[\w']+|[.,!?;()—–≥<>]", text)
         return [w if w in self.token2id else w.lower() for w in words]

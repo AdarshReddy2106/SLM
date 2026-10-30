@@ -57,15 +57,15 @@ class TestModalityRobustness(unittest.TestCase):
                 "hydro_series": torch.randn((cls.steps,), dtype=torch.float32),
                 "hydro_summary": torch.rand((cls.summary_dim,), dtype=torch.float32),
                 "text_token_ids": torch.tensor([28, 29, 30, 31, 32], dtype=torch.long),
-                "binned_description": "This is a high flood event with PEAK_Q_HIGH and AREA_MODERATE.",
+                "binned_description": "This is a high flood event. The peak river discharge is high. Inundation extent across the basin is moderate. The dominant water depth across flooded zones is deep (1.0–2.0 m).",
                 "raw_description": "Mock description",
                 "ground_truth_facts": {
                     "peak_q": 1500.0,
                     "flooded_pct": 5.5,
                     "dominant_class": "class3",
                     "severity": "high" if i % 2 == 0 else "moderate",
-                    "peak_q_bin": "PEAK_Q_HIGH",
-                    "area_bin": "AREA_MODERATE",
+                    "peak_q_bin": "high",
+                    "area_bin": "moderate",
                 }
             })
 
@@ -311,37 +311,47 @@ class TestModalityRobustness(unittest.TestCase):
     def test_factual_evaluator_and_fallbacks(self):
         """Test fact extraction, hand-calculated accuracy and macro F1, and fallback generation."""
         sample_text = (
+            "This is a severe flood event. The peak river discharge is extreme. "
+            "Inundation extent across the basin is severe. "
+            "The dominant water depth across flooded zones is extreme (≥ 3.0 m)."
+        )
+        facts = FactExtractor.extract_facts(sample_text)
+        self.assertEqual(facts["severity"], "severe")
+        self.assertEqual(facts["peak_q_bin"], "extreme")
+        self.assertEqual(facts["area_bin"], "severe")
+        self.assertEqual(facts["dominant_depth"], "extreme")
+
+        # Backward compatibility for legacy uppercase tokens
+        legacy_text = (
             "This is a severe flood event. The peak river discharge is categorized as "
             "PEAK_Q_EXTREME. "
             "Inundation extent across the basin is AREA_SEVERE. "
             "The dominant water depth across flooded zones is extreme (≥ 3.0 m)."
         )
-        facts = FactExtractor.extract_facts(sample_text)
-        self.assertEqual(facts["severity"], "severe")
-        self.assertEqual(facts["peak_q_bin"], "PEAK_Q_EXTREME")
-        self.assertEqual(facts["area_bin"], "AREA_SEVERE")
-        self.assertEqual(facts["dominant_depth"], "extreme")
+        legacy_facts = FactExtractor.extract_facts(legacy_text)
+        self.assertEqual(legacy_facts["peak_q_bin"], "extreme")
+        self.assertEqual(legacy_facts["area_bin"], "severe")
 
         # Small verifiable example with 3 samples
         # Sample 1: Correct on severity, peak_q, area
         # Sample 2: Wrong on severity (pred: high, gt: severe), correct on peak_q
-        # Sample 3: Wrong on peak_q (pred: PEAK_Q_LOW, gt: PEAK_Q_HIGH), correct on severity
+        # Sample 3: Wrong on peak_q (pred: low, gt: high), correct on severity
         mock_preds = [
             {
-                "ground_truth": {"severity": "low", "peak_q_bin": "PEAK_Q_LOW", "area_bin": "AREA_MINIMAL"},
-                "predicted_facts": {"severity": "low", "peak_q_bin": "PEAK_Q_LOW", "area_bin": "AREA_MINIMAL"},
+                "ground_truth": {"severity": "low", "peak_q_bin": "low", "area_bin": "minimal"},
+                "predicted_facts": {"severity": "low", "peak_q_bin": "low", "area_bin": "minimal"},
                 "mean_confidence": 0.85,
                 "low_confidence": False,
             },
             {
-                "ground_truth": {"severity": "severe", "peak_q_bin": "PEAK_Q_HIGH", "area_bin": "AREA_SEVERE"},
-                "predicted_facts": {"severity": "high", "peak_q_bin": "PEAK_Q_HIGH", "area_bin": "AREA_SEVERE"},
+                "ground_truth": {"severity": "severe", "peak_q_bin": "high", "area_bin": "severe"},
+                "predicted_facts": {"severity": "high", "peak_q_bin": "high", "area_bin": "severe"},
                 "mean_confidence": 0.50,
                 "low_confidence": False,
             },
             {
-                "ground_truth": {"severity": "moderate", "peak_q_bin": "PEAK_Q_HIGH", "area_bin": "AREA_MODERATE"},
-                "predicted_facts": {"severity": "moderate", "peak_q_bin": "PEAK_Q_LOW", "area_bin": "AREA_MODERATE"},
+                "ground_truth": {"severity": "moderate", "peak_q_bin": "high", "area_bin": "moderate"},
+                "predicted_facts": {"severity": "moderate", "peak_q_bin": "low", "area_bin": "moderate"},
                 "mean_confidence": 0.25,
                 "low_confidence": True,
             },
