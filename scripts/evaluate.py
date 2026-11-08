@@ -242,7 +242,7 @@ def run_evaluation(
     output_report_path: Optional[Path] = None,
     test_years: Optional[List[int]] = None,
     max_samples: Optional[int] = None,
-    max_new_tokens: int = 60,
+    max_new_tokens: int = 120,
 ) -> Dict[str, Dict[str, float]]:
     device = torch.device(device_name)
 
@@ -354,7 +354,7 @@ if __name__ == "__main__":
     parser.add_argument("--output_report", type=str, default=str(LOGS_DIR / "evaluation_report.md"), help="Report output path")
     parser.add_argument("--device", type=str, default="cuda" if torch.cuda.is_available() else "cpu", help="Device")
     parser.add_argument("--max_samples", type=int, default=None, help="Max test samples to evaluate (default: all)")
-    parser.add_argument("--max_new_tokens", type=int, default=50, help="Max new tokens to generate")
+    parser.add_argument("--max_new_tokens", type=int, default=120, help="Max new tokens to generate")
     args = parser.parse_args()
 
     run_evaluation(

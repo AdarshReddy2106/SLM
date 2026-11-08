@@ -5,8 +5,14 @@ config.py — Configuration & Hyperparameters for Multimodal Flood SLM
 import os
 from pathlib import Path
 from dataclasses import dataclass, field
-from typing import List, Tuple, Dict
-import torch
+from typing import List, Tuple, Dict, Any, Optional
+
+try:
+    import torch
+    _HAS_TORCH = True
+except ImportError:
+    torch = None
+    _HAS_TORCH = False
 
 # ==============================================================================
 # 1. DIRECTORIES & PATHS
@@ -65,14 +71,45 @@ FLOODED_PCT_BINS = [
     (9.5, float("inf"), "severe"),
 ]
 
+# Part 2: Wave Dynamics & Structural Hazard Bins
+VOLUME_BINS = [
+    (0.0, 40000.0, "low volume"),
+    (40000.0, 100000.0, "moderate volume"),
+    (100000.0, float("inf"), "high volume"),
+]
+
+RISING_LIMB_BINS = [
+    (0.0, 12.0, "gradual"),
+    (12.0, 30.0, "moderate"),
+    (30.0, float("inf"), "rapid onset"),
+]
+
+LAG_TIME_BINS = [
+    (0.0, 60.0, "short lag"),
+    (60.0, 80.0, "moderate lag"),
+    (80.0, float("inf"), "extended lag"),
+]
+
+RECESSION_BINS = [
+    (0.0, 10.0, "slow drainage"),
+    (10.0, 30.0, "moderate drainage"),
+    (30.0, float("inf"), "rapid drainage"),
+]
+
+DEEP_HAZARD_BINS = [
+    (0.0, 22.0, "moderate deep water hazard"),
+    (22.0, 35.0, "significant deep water hazard"),
+    (35.0, float("inf"), "critical deep water hazard"),
+]
+
 
 # ==============================================================================
 # 4. HARDWARE & COMPUTE CONFIGURATION
 # ==============================================================================
 @dataclass
 class HardwareConfig:
-    device: str = "cuda" if torch.cuda.is_available() else "cpu"
-    dtype: torch.dtype = torch.bfloat16 if torch.cuda.is_available() and torch.cuda.is_bf16_supported() else torch.float32
+    device: str = "cuda" if (_HAS_TORCH and torch.cuda.is_available()) else "cpu"
+    dtype: Any = (torch.bfloat16 if (torch.cuda.is_available() and torch.cuda.is_bf16_supported()) else torch.float32) if _HAS_TORCH else "float32"
     use_flash_attention: bool = True
     torch_compile: bool = False  # Enable in Linux/WSL or standard PyTorch 2.x
     num_workers: int = 4

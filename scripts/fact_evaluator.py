@@ -23,6 +23,7 @@ from typing import Dict, List, Optional, Tuple
 
 from scripts.config import (
     PEAK_Q_BINS, FLOODED_PCT_BINS,
+    VOLUME_BINS, RISING_LIMB_BINS, LAG_TIME_BINS, RECESSION_BINS, DEEP_HAZARD_BINS,
     SEVERITY_LEVELS, DEPTH_CLASSES,
 )
 
@@ -34,6 +35,11 @@ from scripts.config import (
 # All valid category tokens the model can emit
 VALID_PEAK_Q_BINS = {b[2] for b in PEAK_Q_BINS}
 VALID_AREA_BINS = {b[2] for b in FLOODED_PCT_BINS}
+VALID_VOLUME_BINS = {b[2] for b in VOLUME_BINS}
+VALID_RISING_LIMB_BINS = {b[2] for b in RISING_LIMB_BINS}
+VALID_LAG_TIME_BINS = {b[2] for b in LAG_TIME_BINS}
+VALID_RECESSION_BINS = {b[2] for b in RECESSION_BINS}
+VALID_DEEP_HAZARD_BINS = {b[2] for b in DEEP_HAZARD_BINS}
 VALID_SEVERITIES = set(SEVERITY_LEVELS)
 VALID_DEPTH_NAMES = {v["name"] for v in DEPTH_CLASSES.values() if v["name"] != "unflooded"}
 # "very_deep" appears as "very deep" in text
@@ -135,6 +141,65 @@ def extract_dominant_depth(text: str) -> Optional[str]:
     return None
 
 
+def extract_volume_tier(text: str) -> Optional[str]:
+    """Extract total volume tier from 'generates a <tier> storage demand'."""
+    m = re.search(r"generates\s+a\s+(low\s+volume|moderate\s+volume|high\s+volume)\s+storage\s+demand", text, re.IGNORECASE)
+    if m:
+        return m.group(1).lower().strip()
+    m2 = re.search(r"\b(low\s+volume|moderate\s+volume|high\s+volume)\b", text, re.IGNORECASE)
+    if m2:
+        return m2.group(1).lower().strip()
+    return None
+
+
+def extract_rising_limb_bin(text: str) -> Optional[str]:
+    """Extract rising limb flashiness from 'exhibits a <flashiness> rising limb'."""
+    m = re.search(r"exhibits\s+a\s+(gradual|moderate|rapid[\s-]onset)\s+rising\s+limb", text, re.IGNORECASE)
+    if m:
+        token = m.group(1).lower().strip().replace("-", " ")
+        if token in VALID_RISING_LIMB_BINS:
+            return token
+    m2 = re.search(r"\b(gradual|rapid[\s-]onset)\s+rising\s+limb", text, re.IGNORECASE)
+    if m2:
+        token = m2.group(1).lower().strip().replace("-", " ")
+        if token in VALID_RISING_LIMB_BINS:
+            return token
+    return None
+
+
+def extract_lag_time_bin(text: str) -> Optional[str]:
+    """Extract catchment lag time tier from 'with <tier> time before peak crest'."""
+    m = re.search(r"with\s+(short\s+lag|moderate\s+lag|extended\s+lag)\s+time", text, re.IGNORECASE)
+    if m:
+        return m.group(1).lower().strip()
+    m2 = re.search(r"\b(short\s+lag|moderate\s+lag|extended\s+lag)\b", text, re.IGNORECASE)
+    if m2:
+        return m2.group(1).lower().strip()
+    return None
+
+
+def extract_deep_hazard_bin(text: str) -> Optional[str]:
+    """Extract deep hazard tier from 'present a <tier> to single-story structures'."""
+    m = re.search(r"present\s+a\s+(moderate\s+deep[\s-]water\s+hazard|significant\s+deep[\s-]water\s+hazard|critical\s+deep[\s-]water\s+hazard)", text, re.IGNORECASE)
+    if m:
+        return m.group(1).lower().strip().replace("-", " ")
+    m2 = re.search(r"\b(moderate\s+deep[\s-]water\s+hazard|significant\s+deep[\s-]water\s+hazard|critical\s+deep[\s-]water\s+hazard)\b", text, re.IGNORECASE)
+    if m2:
+        return m2.group(1).lower().strip().replace("-", " ")
+    return None
+
+
+def extract_recession_bin(text: str) -> Optional[str]:
+    """Extract recession drainage tier from 'indicates <tier> across the channel'."""
+    m = re.search(r"indicates\s+(slow\s+drainage|moderate\s+drainage|rapid\s+drainage)", text, re.IGNORECASE)
+    if m:
+        return m.group(1).lower().strip()
+    m2 = re.search(r"\b(slow\s+drainage|moderate\s+drainage|rapid\s+drainage)\b", text, re.IGNORECASE)
+    if m2:
+        return m2.group(1).lower().strip()
+    return None
+
+
 # Map text depth names to internal class names used in ground_truth_facts
 _DEPTH_TEXT_TO_CLASS = {
     "shallow": "class1", "moderate": "class2", "deep": "class3",
@@ -147,7 +212,10 @@ _DEPTH_CLASS_TO_TEXT = {v: k for k, v in _DEPTH_TEXT_TO_CLASS.items()}
 # 2. SINGLE-SAMPLE EVALUATION
 # ----------------------------------------------------------------------
 
-FACT_SLOTS = ("severity", "peak_q_bin", "area_bin", "dominant_depth")
+FACT_SLOTS = (
+    "severity", "peak_q_bin", "area_bin", "dominant_depth",
+    "volume_tier", "rising_limb_bin", "lag_time_bin", "deep_hazard_bin", "recession_bin",
+)
 
 
 def extract_all_facts(text: str) -> Dict[str, Optional[str]]:
@@ -163,6 +231,11 @@ def extract_all_facts(text: str) -> Dict[str, Optional[str]]:
         "peak_q_bin": extract_peak_q_bin(text),
         "area_bin": extract_area_bin(text),
         "dominant_depth": extract_dominant_depth(text),
+        "volume_tier": extract_volume_tier(text),
+        "rising_limb_bin": extract_rising_limb_bin(text),
+        "lag_time_bin": extract_lag_time_bin(text),
+        "deep_hazard_bin": extract_deep_hazard_bin(text),
+        "recession_bin": extract_recession_bin(text),
     }
 
 
@@ -175,9 +248,7 @@ def compare_facts(
 
     Args:
         predicted:    Output of extract_all_facts() on the generated text.
-        ground_truth: The 'ground_truth_facts' dict from processed_dataset.pt,
-                      which contains keys: severity, peak_q_bin, area_bin,
-                      dominant_class (note: NOT dominant_depth).
+        ground_truth: The 'ground_truth_facts' dict from processed_dataset.pt.
 
     Returns:
         Dict[slot_name -> {pred, gt, correct, extracted}]
@@ -220,6 +291,16 @@ def compare_facts(
         "correct": pred_dom == gt_dom_text if pred_dom is not None and gt_dom_text is not None else False,
         "extracted": pred_dom is not None,
     }
+
+    # Additional Physical Slots (Part 2)
+    for slot in ("volume_tier", "rising_limb_bin", "lag_time_bin", "deep_hazard_bin", "recession_bin"):
+        gt_val = ground_truth.get(slot)
+        pred_val = predicted.get(slot)
+        results[slot] = {
+            "pred": pred_val, "gt": gt_val,
+            "correct": pred_val == gt_val if pred_val is not None and gt_val is not None else False,
+            "extracted": pred_val is not None,
+        }
 
     return results
 
@@ -334,6 +415,11 @@ class FactEvaluator:
             ("severity", VALID_SEVERITIES),
             ("peak_q_bin", VALID_PEAK_Q_BINS),
             ("area_bin", VALID_AREA_BINS),
+            ("volume_tier", VALID_VOLUME_BINS),
+            ("rising_limb_bin", VALID_RISING_LIMB_BINS),
+            ("lag_time_bin", VALID_LAG_TIME_BINS),
+            ("deep_hazard_bin", VALID_DEEP_HAZARD_BINS),
+            ("recession_bin", VALID_RECESSION_BINS),
         ]:
             classification[slot] = self._compute_classification_metrics(
                 per_sample, slot, categories
@@ -424,7 +510,10 @@ class FactEvaluator:
             )
 
         # Classification reports
-        for slot in ("severity", "peak_q_bin", "area_bin"):
+        for slot in (
+            "severity", "peak_q_bin", "area_bin",
+            "volume_tier", "rising_limb_bin", "lag_time_bin", "deep_hazard_bin", "recession_bin"
+        ):
             if slot in report["classification"]:
                 cm = report["classification"][slot]
                 lines.append(f"\n  Classification: {slot}")

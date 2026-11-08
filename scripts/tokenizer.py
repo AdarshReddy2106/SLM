@@ -13,12 +13,17 @@ Sequence Layout:
   <|pad|> ... <|pad|>                (padding to block_size)
 """
 
+from __future__ import annotations
+
 import json
 import re
 from pathlib import Path
-from typing import Dict, List, Optional, Tuple
+from typing import Dict, List, Optional, Tuple, Any
 
-import torch
+try:
+    import torch
+except ImportError:
+    torch = None
 
 from scripts.config import (
     DATA_DIR, SPECIAL_TOKENS, default_model

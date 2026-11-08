@@ -13,8 +13,15 @@ from pathlib import Path
 from typing import Dict, List, Tuple, Any
 
 import numpy as np
-from PIL import Image
-import torch
+try:
+    from PIL import Image
+except ImportError:
+    Image = None
+
+try:
+    import torch
+except ImportError:
+    torch = None
 
 # Ensure UTF-8 output
 if hasattr(sys.stdout, "reconfigure"):
@@ -23,6 +30,7 @@ if hasattr(sys.stdout, "reconfigure"):
 from scripts.config import (
     PROJECT_ROOT, DATA_DIR, IMAGES_DIR, MANIFEST_CSV,
     DEPTH_CLASSES, SEVERITY_LEVELS, PEAK_Q_BINS, FLOODED_PCT_BINS,
+    VOLUME_BINS, RISING_LIMB_BINS, LAG_TIME_BINS, RECESSION_BINS, DEEP_HAZARD_BINS,
     SPECIAL_TOKENS, default_model, default_training
 )
 
@@ -54,11 +62,21 @@ def format_binned_description(sample: Dict[str, Any]) -> str:
     """
     Generate a fact-dense, binned natural-language flood summary.
     Avoids arbitrary continuous floats to eliminate digit hallucination.
+    Incorporates full wave dynamics and structural hazard diagnostics.
     """
     severity = sample["severity_label"]
     q_bin = get_bin(sample["hydro_peak_discharge_cumec"], PEAK_Q_BINS)
     area_bin = get_bin(sample["img_flooded_pct"], FLOODED_PCT_BINS)
     dominant_depth = sample["img_dominant_class"]
+    
+    # Part 2: Wave Dynamics, Timing & Structural Hazard Bins
+    volume_tier = get_bin(sample["hydro_total_volume_cumec_hr"], VOLUME_BINS)
+    flashiness = get_bin(sample["hydro_rising_limb_rate"], RISING_LIMB_BINS)
+    lag_tier = get_bin(sample["hydro_time_to_peak_hours"], LAG_TIME_BINS)
+    recession_tier = get_bin(sample["hydro_recession_rate"], RECESSION_BINS)
+    
+    deep_pct = sample.get("img_class4_pct", 0.0) + sample.get("img_class5_pct", 0.0)
+    deep_hazard_tier = get_bin(deep_pct, DEEP_HAZARD_BINS)
     
     depth_name_map = {
         "class1": "shallow (0.1–0.5 m)",
@@ -73,8 +91,12 @@ def format_binned_description(sample: Dict[str, Any]) -> str:
     text = (
         f"This is a {severity} flood event. "
         f"The peak river discharge is {q_bin}. "
+        f"Total flood runoff generates a {volume_tier} storage demand. "
+        f"The flood wave exhibits a {flashiness} rising limb with {lag_tier} time before peak crest. "
         f"Inundation extent across the basin is {area_bin}. "
         f"The dominant water depth across flooded zones is {dominant_desc}. "
+        f"Water depths exceeding two meters present a {deep_hazard_tier} to single-story structures. "
+        f"Post-peak recession indicates {recession_tier} across the channel. "
     )
     
     if severity in ("severe", "extreme"):
@@ -244,6 +266,8 @@ def prepare_flood_dataset():
             "hydro_recession_rate": float(row["hydro_recession_rate_cumec_per_hr"]),
             "img_flooded_pct": float(row["img_flooded_pct"]),
             "img_dominant_class": row["img_dominant_class"],
+            "img_class4_pct": float(row["img_class4_pct"]),
+            "img_class5_pct": float(row["img_class5_pct"]),
             "raw_discharge": q_vals,
             "image_rel_path": row["image_path"],
             "raw_description": row["description"],
@@ -327,12 +351,22 @@ def prepare_flood_dataset():
                 "severity": sample["severity_label"],
                 "peak_q_bin": get_bin(sample["hydro_peak_discharge_cumec"], PEAK_Q_BINS),
                 "area_bin": get_bin(sample["img_flooded_pct"], FLOODED_PCT_BINS),
+                "volume_tier": get_bin(sample["hydro_total_volume_cumec_hr"], VOLUME_BINS),
+                "rising_limb_bin": get_bin(sample["hydro_rising_limb_rate"], RISING_LIMB_BINS),
+                "lag_time_bin": get_bin(sample["hydro_time_to_peak_hours"], LAG_TIME_BINS),
+                "recession_bin": get_bin(sample["hydro_recession_rate"], RECESSION_BINS),
+                "deep_hazard_bin": get_bin(sample["img_class4_pct"] + sample["img_class5_pct"], DEEP_HAZARD_BINS),
             }
         })
         
         if (idx + 1) % 20 == 0 or (idx + 1) == len(parsed_samples):
             print(f"  Processed [{idx + 1}/{len(parsed_samples)}] samples")
             
+    if len(processed_records) == 0:
+        raise RuntimeError(
+            f"ERROR: 0 records were processed! Please verify that images exist in {PROJECT_ROOT / 'images'}."
+        )
+
     # 5. Save the Full Processed PyTorch Dataset
     out_file = DATA_DIR / "processed_dataset.pt"
     torch.save({

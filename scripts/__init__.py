@@ -34,7 +34,6 @@ try:
     from .model import FloodSLM
     from .dataset import FloodMultimodalDataset, pad_multimodal_collate, create_data_loaders
     from .fact_evaluator import FactEvaluator, extract_all_facts
-    from .evaluate import HydrologyEvaluator
 except ImportError:
     pass
 
@@ -66,5 +65,4 @@ __all__ = [
     "create_data_loaders",
     "FactEvaluator",
     "extract_all_facts",
-    "HydrologyEvaluator",
 ]
