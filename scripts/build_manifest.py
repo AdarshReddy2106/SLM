@@ -31,6 +31,8 @@ if hasattr(sys.stderr, "reconfigure"):
 import numpy as np
 from PIL import Image
 
+from scripts.prepare_dataset import process_flood_map, compute_spatial_direction
+
 # ---------------------------------------------------------------------------
 # Try to use openpyxl for Excel reading
 # ---------------------------------------------------------------------------
@@ -495,6 +497,11 @@ def main():
                 year_idx, plan_idx, hydro, img_stats, severity
             )
 
+            # --- Spatial Direction & Patch Counts from 16x16 Grid ---
+            gtok, gden = process_flood_map(image_abs, grid_size=(16, 16))
+            row_dir, col_dir, c5_count, c4_count = compute_spatial_direction(gtok, gden)
+            severe_hazard_dir = f"{row_dir} {col_dir}"
+
             # --- Assemble record ---
             record = {
                 "sample_id": sample_id,
@@ -506,6 +513,10 @@ def main():
                 **{f"hydro_{k}": v for k, v in hydro.items()},
                 # Image features
                 **{f"img_{k}": v for k, v in img_stats.items()},
+                # Spatial Direction & Severe Hazard Patches (16x16 grid)
+                "severe_hazard_direction": severe_hazard_dir,
+                "class5_patch_count": c5_count,
+                "class4_patch_count": c4_count,
                 # Description (SLM target)
                 "description": description,
             }

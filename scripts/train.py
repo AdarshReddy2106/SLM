@@ -309,7 +309,7 @@ def train(args: argparse.Namespace):
                     image_densities=img_dens,
                     hydro_series=hyd_arg,
                     hydro_summary=hyd_summ,
-                    max_new_tokens=100,
+                    max_new_tokens=140,
                     temperature=0.7,
                 )
                 gen_text = tokenizer.decode(gen["token_ids"])

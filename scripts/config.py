@@ -71,23 +71,23 @@ FLOODED_PCT_BINS = [
     (9.5, float("inf"), "severe"),
 ]
 
-# Part 2: Wave Dynamics & Structural Hazard Bins
+# Part 2: Wave Dynamics & Structural Hazard Bins (Streamlined Telemetry)
 VOLUME_BINS = [
-    (0.0, 40000.0, "low volume"),
-    (40000.0, 100000.0, "moderate volume"),
-    (100000.0, float("inf"), "high volume"),
+    (0.0, 40000.0, "low"),
+    (40000.0, 100000.0, "moderate"),
+    (100000.0, float("inf"), "high"),
 ]
 
 RISING_LIMB_BINS = [
     (0.0, 12.0, "gradual"),
     (12.0, 30.0, "moderate"),
-    (30.0, float("inf"), "rapid onset"),
+    (30.0, float("inf"), "rapid"),
 ]
 
 LAG_TIME_BINS = [
-    (0.0, 60.0, "short lag"),
-    (60.0, 80.0, "moderate lag"),
-    (80.0, float("inf"), "extended lag"),
+    (0.0, 60.0, "short"),
+    (60.0, 80.0, "moderate"),
+    (80.0, float("inf"), "extended"),
 ]
 
 RECESSION_BINS = [
@@ -100,6 +100,28 @@ DEEP_HAZARD_BINS = [
     (0.0, 22.0, "moderate deep water hazard"),
     (22.0, 35.0, "significant deep water hazard"),
     (35.0, float("inf"), "critical deep water hazard"),
+]
+
+# Structural Depth Coverage Tiers (Part 3)
+CLASS5_COVERAGE_BINS = [
+    (0.0, 0.5, "negligible"),
+    (0.5, 5.0, "localized"),
+    (5.0, 15.0, "notable"),
+    (15.0, float("inf"), "widespread"),
+]
+
+CLASS4_COVERAGE_BINS = [
+    (0.0, 2.0, "minimal"),
+    (2.0, 10.0, "moderate"),
+    (10.0, 25.0, "substantial"),
+    (25.0, float("inf"), "extensive"),
+]
+
+# Directional Sectors (from 16x16 patch grid center of mass)
+ROW_DIRECTIONS = ["northern", "central", "southern"]
+COL_DIRECTIONS = ["western", "midstream", "eastern"]
+VALID_SPATIAL_DIRECTIONS = [
+    f"{r} {c}" for r in ROW_DIRECTIONS for c in COL_DIRECTIONS
 ]
 
 

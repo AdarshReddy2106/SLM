@@ -59,6 +59,9 @@ def compute_metrics(predictions: List[Dict[str, Any]]) -> Dict[str, float]:
     sev_correct = 0
     q_correct = 0
     area_correct = 0
+    c5_correct = 0
+    c4_correct = 0
+    dir_correct = 0
 
     # Confusion matrix for severity
     sev_indices = {s: i for i, s in enumerate(SEVERITY_LEVELS)}
@@ -87,12 +90,20 @@ def compute_metrics(predictions: List[Dict[str, Any]]) -> Dict[str, float]:
                 confusion[gi, pi] += 1
 
         # Peak Q Bin accuracy
-        if pred["peak_q_bin"] == gt["peak_q_bin"]:
+        if pred.get("peak_q_bin") == gt.get("peak_q_bin"):
             q_correct += 1
 
         # Area Bin accuracy
-        if pred["area_bin"] == gt["area_bin"]:
+        if pred.get("area_bin") == gt.get("area_bin"):
             area_correct += 1
+
+        # Structural Coverage Tiers & Spatial Direction
+        if pred.get("class5_tier") == gt.get("class5_tier"):
+            c5_correct += 1
+        if pred.get("class4_tier") == gt.get("class4_tier"):
+            c4_correct += 1
+        if pred.get("spatial_direction") == gt.get("spatial_direction"):
+            dir_correct += 1
 
     # Macro F1 for severity
     f1_list = []
@@ -112,6 +123,9 @@ def compute_metrics(predictions: List[Dict[str, Any]]) -> Dict[str, float]:
         "severity_macro_f1": macro_f1,
         "peak_q_bin_accuracy": float(q_correct / total),
         "area_bin_accuracy": float(area_correct / total),
+        "class5_tier_accuracy": float(c5_correct / total),
+        "class4_tier_accuracy": float(c4_correct / total),
+        "spatial_direction_accuracy": float(dir_correct / total),
         "mean_confidence": float(np.mean(confidences)) if confidences else 0.0,
         "low_confidence_rate": float(low_conf_count / total),
     }
@@ -242,7 +256,7 @@ def run_evaluation(
     output_report_path: Optional[Path] = None,
     test_years: Optional[List[int]] = None,
     max_samples: Optional[int] = None,
-    max_new_tokens: int = 120,
+    max_new_tokens: int = 140,
 ) -> Dict[str, Dict[str, float]]:
     device = torch.device(device_name)
 
@@ -354,7 +368,7 @@ if __name__ == "__main__":
     parser.add_argument("--output_report", type=str, default=str(LOGS_DIR / "evaluation_report.md"), help="Report output path")
     parser.add_argument("--device", type=str, default="cuda" if torch.cuda.is_available() else "cpu", help="Device")
     parser.add_argument("--max_samples", type=int, default=None, help="Max test samples to evaluate (default: all)")
-    parser.add_argument("--max_new_tokens", type=int, default=120, help="Max new tokens to generate")
+    parser.add_argument("--max_new_tokens", type=int, default=140, help="Max new tokens to generate")
     args = parser.parse_args()
 
     run_evaluation(

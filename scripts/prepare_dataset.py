@@ -31,6 +31,7 @@ from scripts.config import (
     PROJECT_ROOT, DATA_DIR, IMAGES_DIR, MANIFEST_CSV,
     DEPTH_CLASSES, SEVERITY_LEVELS, PEAK_Q_BINS, FLOODED_PCT_BINS,
     VOLUME_BINS, RISING_LIMB_BINS, LAG_TIME_BINS, RECESSION_BINS, DEEP_HAZARD_BINS,
+    CLASS5_COVERAGE_BINS, CLASS4_COVERAGE_BINS, ROW_DIRECTIONS, COL_DIRECTIONS, VALID_SPATIAL_DIRECTIONS,
     SPECIAL_TOKENS, default_model, default_training
 )
 
@@ -58,56 +59,115 @@ def get_bin(val: float, bins: List[Tuple[float, float, str]]) -> str:
     return bins[-1][2]
 
 
+def compute_spatial_direction(grid_tokens: np.ndarray, grid_densities: np.ndarray) -> Tuple[str, str, int, int]:
+    """
+    Computes severe hazard weighted center-of-mass and directional sector
+    across the 16x16 grid (i=0..15 North to South, j=0..15 West to East).
+    
+    Returns:
+        (row_dir, col_dir, class5_count, class4_count)
+    """
+    has_severe = np.any(grid_tokens >= 4)
+    if has_severe:
+        weights = grid_densities * (grid_tokens >= 4).astype(np.float32)
+    else:
+        weights = grid_densities * (grid_tokens > 0).astype(np.float32)
+
+    total_w = float(np.sum(weights))
+    if total_w < 1e-6:
+        i_bar, j_bar = 7.5, 7.5  # Neutral basin center fallback
+    else:
+        gh, gw = grid_tokens.shape
+        i_indices, j_indices = np.indices((gh, gw))
+        i_bar = float(np.sum(i_indices * weights) / total_w)
+        j_bar = float(np.sum(j_indices * weights) / total_w)
+
+    # Row mapping (0..15 North to South)
+    if i_bar < 5.5:
+        row_dir = "northern"
+    elif i_bar <= 9.5:
+        row_dir = "central"
+    else:
+        row_dir = "southern"
+
+    # Column mapping (0..15 West to East)
+    if j_bar < 5.5:
+        col_dir = "western"
+    elif j_bar <= 9.5:
+        col_dir = "midstream"
+    else:
+        col_dir = "eastern"
+
+    c5_count = int(np.sum(grid_tokens == 5))
+    c4_count = int(np.sum(grid_tokens == 4))
+    return row_dir, col_dir, c5_count, c4_count
+
+
 def format_binned_description(sample: Dict[str, Any]) -> str:
     """
-    Generate a fact-dense, binned natural-language flood summary.
-    Avoids arbitrary continuous floats to eliminate digit hallucination.
-    Incorporates full wave dynamics and structural hazard diagnostics.
+    Generate a strictly factual, scenario-specific telemetry summary.
+    Eliminates all subjective consequence filler, narrative recommendations,
+    and trailing action boilerplate.
     """
     severity = sample["severity_label"]
     q_bin = get_bin(sample["hydro_peak_discharge_cumec"], PEAK_Q_BINS)
     area_bin = get_bin(sample["img_flooded_pct"], FLOODED_PCT_BINS)
     dominant_depth = sample["img_dominant_class"]
     
-    # Part 2: Wave Dynamics, Timing & Structural Hazard Bins
+    # Part 2: Wave Dynamics & Timing Bins (Streamlined)
     volume_tier = get_bin(sample["hydro_total_volume_cumec_hr"], VOLUME_BINS)
     flashiness = get_bin(sample["hydro_rising_limb_rate"], RISING_LIMB_BINS)
     lag_tier = get_bin(sample["hydro_time_to_peak_hours"], LAG_TIME_BINS)
-    recession_tier = get_bin(sample["hydro_recession_rate"], RECESSION_BINS)
     
-    deep_pct = sample.get("img_class4_pct", 0.0) + sample.get("img_class5_pct", 0.0)
-    deep_hazard_tier = get_bin(deep_pct, DEEP_HAZARD_BINS)
+    # Part 3: Depth Tiers & Directional Localization
+    c5_pct = sample.get("img_class5_pct", 0.0)
+    c4_pct = sample.get("img_class4_pct", 0.0)
+    c5_tier = get_bin(c5_pct, CLASS5_COVERAGE_BINS)
+    c4_tier = get_bin(c4_pct, CLASS4_COVERAGE_BINS)
+    
+    row_dir = sample.get("row_dir", "central")
+    col_dir = sample.get("col_dir", "midstream")
     
     depth_name_map = {
-        "class1": "shallow (0.1–0.5 m)",
-        "class2": "moderate (0.5–1.0 m)",
-        "class3": "deep (1.0–2.0 m)",
-        "class4": "very deep (2.0–3.0 m)",
-        "class5": "extreme (≥ 3.0 m)",
+        "class1": "shallow ( 0 . 1 – 0 . 5 m )",
+        "class2": "moderate ( 0 . 5 – 1 . 0 m )",
+        "class3": "deep ( 1 . 0 – 2 . 0 m )",
+        "class4": "very deep ( 2 . 0 – 3 . 0 m )",
+        "class5": "extreme ( >= 3 . 0 m )",
         "none": "negligible"
     }
     dominant_desc = depth_name_map.get(dominant_depth, dominant_depth)
+
+    # Strictly factual depth and sector clauses
+    if c5_pct >= 0.5:
+        hazard_clause = (
+            f"{c5_tier} class five extreme depths ( >= 3 . 0 m ) and "
+            f"{c4_tier} class four very deep zones ( 2 . 0 – 3 . 0 m ) are concentrated in the "
+            f"{row_dir} {col_dir} sector ."
+        )
+    elif c4_pct >= 2.0:
+        hazard_clause = (
+            f"{c4_tier} class four very deep zones ( 2 . 0 – 3 . 0 m ) are "
+            f"concentrated in the {row_dir} {col_dir} sector ."
+        )
+    elif dominant_depth in ("class2", "class3"):
+        hazard_clause = (
+            f"moderate to deep inundation is concentrated in the {row_dir} {col_dir} sector ."
+        )
+    else:
+        hazard_clause = (
+            f"shallow inundation ( 0 . 1 – 0 . 5 m ) is concentrated in the {row_dir} {col_dir} sector ."
+        )
     
     text = (
-        f"This is a {severity} flood event. "
-        f"The peak river discharge is {q_bin}. "
-        f"Total flood runoff generates a {volume_tier} storage demand. "
-        f"The flood wave exhibits a {flashiness} rising limb with {lag_tier} time before peak crest. "
-        f"Inundation extent across the basin is {area_bin}. "
-        f"The dominant water depth across flooded zones is {dominant_desc}. "
-        f"Water depths exceeding two meters present a {deep_hazard_tier} to single-story structures. "
-        f"Post-peak recession indicates {recession_tier} across the channel. "
+        f"this is a {severity} flood event . "
+        f"the peak river discharge is {q_bin} . "
+        f"total flood runoff volume is {volume_tier} . "
+        f"the flood wave exhibits a {flashiness} rising limb with {lag_tier} lag time . "
+        f"inundation extent across the basin is {area_bin} . "
+        f"the dominant water depth across flooded zones is {dominant_desc} . "
+        f"{hazard_clause}"
     )
-    
-    if severity in ("severe", "extreme"):
-        text += "High-velocity deep waters create catastrophic risks for riverine communities."
-    elif severity == "high":
-        text += "Widespread deep inundation requires targeted emergency flood response."
-    elif severity == "moderate":
-        text += "Moderate flood waters affect low-lying agricultural and riparian areas."
-    else:
-        text += "Flooding remains predominantly contained within natural river banks."
-        
     return text
 
 
@@ -170,8 +230,19 @@ def resample_hydrograph(discharge_values: List[float], target_steps: int = 128) 
 
 
 # ==============================================================================
-# 4. VOCABULARY BUILDER 
+# 4. VOCABULARY BUILDER & PRUNING
 # ==============================================================================
+PRUNED_STOPWORDS = {
+    "generates", "storage", "demand", "onset", "before", "crest", "critical",
+    "structural", "hazard", ":", ",", "presenting", "risk", "levee", "overtopping",
+    "single", "story", "building", "submersion", "submerging", "ground", "floors",
+    "threatening", "masonry", "walls", "vehicle", "flotation", "wading", "risks",
+    "roof", "sheet", "impacting", "agricultural", "acreage", "secondary", "rural",
+    "roadways", "foundation", "damage", "post", "recession", "indicates", "drainage",
+    "channel", "requires", "targeted", "emergency", "response", "demands", "active",
+    "monitoring", "embankments", "gates", "low-lying", "arterial", "roads"
+}
+
 class ClosedVocabulary:
     """
     Deterministic domain-specific vocabulary.
@@ -195,8 +266,29 @@ class ClosedVocabulary:
                 self._add_token(w.lower())
         for s in SEVERITY_LEVELS:
             self._add_token(s.lower())
+        for _, _, b in VOLUME_BINS:
+            for w in b.split():
+                self._add_token(w.lower())
+        for _, _, b in RISING_LIMB_BINS:
+            for w in b.split():
+                self._add_token(w.lower())
+        for _, _, b in LAG_TIME_BINS:
+            for w in b.split():
+                self._add_token(w.lower())
+        for _, _, b in CLASS5_COVERAGE_BINS:
+            for w in b.split():
+                self._add_token(w.lower())
+        for _, _, b in CLASS4_COVERAGE_BINS:
+            for w in b.split():
+                self._add_token(w.lower())
+        for r in ROW_DIRECTIONS:
+            self._add_token(r.lower())
+        for c in COL_DIRECTIONS:
+            self._add_token(c.lower())
             
     def _add_token(self, token: str):
+        if token.lower() in PRUNED_STOPWORDS:
+            return
         if token not in self.token2id:
             idx = len(self.token2id)
             self.token2id[token] = idx
@@ -207,7 +299,7 @@ class ClosedVocabulary:
         Split into words/punctuation. Special tokens existing in the vocab are
         preserved as-is; all other text is lowercased.
         """
-        words = re.findall(r"[\w']+|[.,!?;()—–≥<>]", text)
+        words = re.findall(r">=|<=|[\w']+|[.,!?;:()—–≥<>]", text)
         return [w if w in self.token2id else w.lower() for w in words]
 
     def fit_text_corpus(self, texts: List[str]):
@@ -248,9 +340,34 @@ def prepare_flood_dataset():
     # 1. Parse and build binned descriptions
     all_binned_descriptions = []
     parsed_samples = []
+    manifest_updated = False
     
     for row in raw_samples:
         q_vals = json.loads(row["hydro_discharge_values"])
+
+        # Spatial direction & patch counts
+        img_file = PROJECT_ROOT / row["image_path"]
+        if row.get("severe_hazard_direction"):
+            parts = row["severe_hazard_direction"].strip().split()
+            row_dir = parts[0] if len(parts) > 0 else "central"
+            col_dir = parts[1] if len(parts) > 1 else "midstream"
+            c5_patch_count = int(row.get("class5_patch_count", 0))
+            c4_patch_count = int(row.get("class4_patch_count", 0))
+        elif img_file.exists():
+            gtok, gden = process_flood_map(img_file, grid_size=default_model.image_token_grid)
+            row_dir, col_dir, c5_patch_count, c4_patch_count = compute_spatial_direction(gtok, gden)
+            row["severe_hazard_direction"] = f"{row_dir} {col_dir}"
+            row["class5_patch_count"] = c5_patch_count
+            row["class4_patch_count"] = c4_patch_count
+            manifest_updated = True
+        else:
+            row_dir, col_dir = "central", "midstream"
+            c5_patch_count, c4_patch_count = 0, 0
+            row["severe_hazard_direction"] = f"{row_dir} {col_dir}"
+            row["class5_patch_count"] = 0
+            row["class4_patch_count"] = 0
+            manifest_updated = True
+
         sample = {
             "sample_id": row["sample_id"],
             "year": int(row["year"]),
@@ -268,6 +385,10 @@ def prepare_flood_dataset():
             "img_dominant_class": row["img_dominant_class"],
             "img_class4_pct": float(row["img_class4_pct"]),
             "img_class5_pct": float(row["img_class5_pct"]),
+            "row_dir": row_dir,
+            "col_dir": col_dir,
+            "class5_patch_count": c5_patch_count,
+            "class4_patch_count": c4_patch_count,
             "raw_discharge": q_vals,
             "image_rel_path": row["image_path"],
             "raw_description": row["description"],
@@ -276,6 +397,17 @@ def prepare_flood_dataset():
         sample["binned_description"] = binned_desc
         all_binned_descriptions.append(binned_desc)
         parsed_samples.append(sample)
+
+    # Save enriched manifest columns if computed
+    if manifest_updated:
+        fieldnames = list(raw_samples[0].keys())
+        if "severe_hazard_direction" not in fieldnames:
+            fieldnames.extend(["severe_hazard_direction", "class5_patch_count", "class4_patch_count"])
+        with open(MANIFEST_CSV, "w", newline="", encoding="utf-8") as f:
+            writer = csv.DictWriter(f, fieldnames=fieldnames)
+            writer.writeheader()
+            writer.writerows(raw_samples)
+        print(f"Enriched and saved directional columns to {MANIFEST_CSV}")
         
     # 2. Build Closed Vocabulary
     vocab = ClosedVocabulary()
@@ -354,8 +486,11 @@ def prepare_flood_dataset():
                 "volume_tier": get_bin(sample["hydro_total_volume_cumec_hr"], VOLUME_BINS),
                 "rising_limb_bin": get_bin(sample["hydro_rising_limb_rate"], RISING_LIMB_BINS),
                 "lag_time_bin": get_bin(sample["hydro_time_to_peak_hours"], LAG_TIME_BINS),
-                "recession_bin": get_bin(sample["hydro_recession_rate"], RECESSION_BINS),
-                "deep_hazard_bin": get_bin(sample["img_class4_pct"] + sample["img_class5_pct"], DEEP_HAZARD_BINS),
+                "class5_tier": get_bin(sample["img_class5_pct"], CLASS5_COVERAGE_BINS),
+                "class4_tier": get_bin(sample["img_class4_pct"], CLASS4_COVERAGE_BINS),
+                "spatial_direction": f"{sample['row_dir']} {sample['col_dir']}",
+                "row_dir": sample["row_dir"],
+                "col_dir": sample["col_dir"],
             }
         })
         

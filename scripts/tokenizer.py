@@ -82,8 +82,8 @@ class FloodTokenizer:
         self.missing_image_id: int = self.token2id[SPECIAL_TOKENS["missing_image"]]
         self.missing_hydro_id: int = self.token2id[SPECIAL_TOKENS["missing_hydro"]]
 
-        # Word-splitting regex: splits on whitespace, keeps words and punctuation
-        self._word_pattern = re.compile(r"[\w']+|[.,!?;()\u2014\u2013\u2265<>]")
+        # Word-splitting regex: splits on whitespace, keeps words, symbols, and punctuation
+        self._word_pattern = re.compile(r">=|<=|[\w']+|[.,!?;:()—–≥<>]")
 
     # ------------------------------------------------------------------
     # Core Encode / Decode
