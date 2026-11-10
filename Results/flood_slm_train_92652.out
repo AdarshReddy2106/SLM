@@ -1,0 +1,482 @@
+==========================================
+SLURM_CLUSTER_NAME = madhava
+SLURM_JOB_ACCOUNT = abhinandansp
+SLURM_JOB_ID = 92652
+SLURM_JOB_NAME = flood_slm_train
+SLURM_JOB_NODELIST = gpu01
+SLURM_JOB_USER = b112301018-abhinandansp
+SLURM_JOB_UID = 2311
+SLURM_JOB_PARTITION = gpu
+SLURM_TASK_PID = 232630
+SLURM_SUBMIT_DIR = /home/b112301018-abhinandansp/slm_training
+SLURM_CPUS_ON_NODE = 8
+SLURM_NTASKS = 1
+SLURM_TASK_PID = 232630
+==========================================
+========================================================================
+ Starting Job: flood_slm_train (Job ID: 92652)
+ Running on Host: gpu01
+ Start Time: Sat Oct 31 14:59:50 IST 2026
+ Working Dir: /home/b112301018-abhinandansp/slm_training
+========================================================================
+Python binary: /home/b112301018-abhinandansp/.conda/envs/flood_slm/bin/python
+PyTorch: 2.5.1+cu121 | CUDA available: True | Device: NVIDIA H100 PCIe
+------------------------------------------------------------------------
+ GPU Status (nvidia-smi):
+Sat Oct 31 15:00:13 2026       
++-----------------------------------------------------------------------------------------+
+| NVIDIA-SMI 550.54.15              Driver Version: 550.54.15      CUDA Version: 12.4     |
+|-----------------------------------------+------------------------+----------------------+
+| GPU  Name                 Persistence-M | Bus-Id          Disp.A | Volatile Uncorr. ECC |
+| Fan  Temp   Perf          Pwr:Usage/Cap |           Memory-Usage | GPU-Util  Compute M. |
+|                                         |                        |               MIG M. |
+|=========================================+========================+======================|
+|   0  NVIDIA H100 PCIe               Off |   00000000:2A:00.0 Off |                    0 |
+| N/A   54C    P0             92W /  350W |       0MiB /  81559MiB |      3%      Default |
+|                                         |                        |             Disabled |
++-----------------------------------------+------------------------+----------------------+
+                                                                                         
++-----------------------------------------------------------------------------------------+
+| Processes:                                                                              |
+|  GPU   GI   CI        PID   Type   Process name                              GPU Memory |
+|        ID   ID                                                               Usage      |
+|=========================================================================================|
+|  No running processes found                                                             |
++-----------------------------------------------------------------------------------------+
+------------------------------------------------------------------------
+Found existing processed dataset (data/processed_dataset.pt) and vocab (data/vocab.json).
+========================================================================
+ Launching Multimodal Flood SLM Training...
+========================================================================
+===========================================================================
+  MULTIMODAL FLOOD SLM TRAINING
+===========================================================================
+Device:                 cuda
+Seed:                   42
+Modality Dropout Prob:  0.20
+Confidence Loss Weight: 0.100
+Max Iterations:         2000
+Batch Size (Accum):     16 (effective 32)
+Peak Learning Rate:     0.0003
+===========================================================================
+Loaded tokenizer with 65 domain tokens.
+Train samples: 80, Val samples: 10, Test samples: 10
+
+Starting training loop...
+Iter    1/2000 | Loss: 7.8369 (LM: 7.7675, Conf: 0.6944) | LR: 5.94e-06 | Modalities: [Both: 50.0%, Img-Only: 18.8%, Hydro-Only: 31.2%] | Speed: 2.06 it/s
+Iter   20/2000 | Loss: 0.3174 (LM: 0.2585, Conf: 0.5893) | LR: 6.24e-05 | Modalities: [Both: 58.6%, Img-Only: 18.8%, Hydro-Only: 22.7%] | Speed: 4.03 it/s
+Iter   40/2000 | Loss: 0.0830 (LM: 0.0682, Conf: 0.1475) | LR: 1.22e-04 | Modalities: [Both: 59.0%, Img-Only: 19.3%, Hydro-Only: 21.7%] | Speed: 3.78 it/s
+Iter   60/2000 | Loss: 0.0612 (LM: 0.0547, Conf: 0.0656) | LR: 1.81e-04 | Modalities: [Both: 59.6%, Img-Only: 19.1%, Hydro-Only: 21.4%] | Speed: 3.77 it/s
+Iter   80/2000 | Loss: 0.0423 (LM: 0.0381, Conf: 0.0420) | LR: 2.41e-04 | Modalities: [Both: 60.0%, Img-Only: 19.0%, Hydro-Only: 21.0%] | Speed: 3.76 it/s
+Iter  100/2000 | Loss: 0.0954 (LM: 0.0872, Conf: 0.0816) | LR: 3.00e-04 | Modalities: [Both: 59.8%, Img-Only: 19.7%, Hydro-Only: 20.6%] | Speed: 3.74 it/s
+---------------------------------------------------------------------------
+Evaluating validation set across scenarios at step 100...
+  Val Loss (Both):       0.0505
+  Val Loss (Image Only): 0.2823
+  Val Loss (Hydro Only): 0.0803
+  Mean Across Scenarios: 0.1377
+
+  Sample Generation Verification (Val Sample 0):
+    [      Both] Conf=0.98 | Generated: this is a high flood event . the peak river discharge is high . inundation extent acr...
+    [Image-Only] Conf=0.98 | Generated: this is a high flood event . the peak river discharge is low . inundation extent acro...
+    [Hydro-Only] Conf=0.97 | Generated: this is a severe flood event . the peak river discharge is high . inundation extent a...
+---------------------------------------------------------------------------
+  * Saved new BEST model checkpoint to models/checkpoints/best_model.pt
+Iter  120/2000 | Loss: 0.0378 (LM: 0.0349, Conf: 0.0290) | LR: 3.00e-04 | Modalities: [Both: 59.6%, Img-Only: 20.0%, Hydro-Only: 20.5%] | Speed: 2.24 it/s
+Iter  140/2000 | Loss: 0.0550 (LM: 0.0481, Conf: 0.0693) | LR: 3.00e-04 | Modalities: [Both: 59.5%, Img-Only: 19.9%, Hydro-Only: 20.6%] | Speed: 3.74 it/s
+Iter  160/2000 | Loss: 0.0521 (LM: 0.0478, Conf: 0.0433) | LR: 2.99e-04 | Modalities: [Both: 59.4%, Img-Only: 20.0%, Hydro-Only: 20.6%] | Speed: 3.72 it/s
+Iter  180/2000 | Loss: 0.0166 (LM: 0.0152, Conf: 0.0136) | LR: 2.99e-04 | Modalities: [Both: 59.4%, Img-Only: 20.1%, Hydro-Only: 20.5%] | Speed: 3.72 it/s
+Iter  200/2000 | Loss: 0.0159 (LM: 0.0135, Conf: 0.0235) | LR: 2.98e-04 | Modalities: [Both: 59.5%, Img-Only: 19.9%, Hydro-Only: 20.6%] | Speed: 3.71 it/s
+---------------------------------------------------------------------------
+Evaluating validation set across scenarios at step 200...
+  Val Loss (Both):       0.1283
+  Val Loss (Image Only): 0.1959
+  Val Loss (Hydro Only): 0.1316
+  Mean Across Scenarios: 0.1519
+
+  Sample Generation Verification (Val Sample 0):
+    [      Both] Conf=1.00 | Generated: this is a severe flood event . the peak river discharge is low . inundation extent ac...
+    [Image-Only] Conf=1.00 | Generated: this is a high flood event . the peak river discharge is low . inundation extent acro...
+    [Hydro-Only] Conf=0.99 | Generated: this is a severe flood event . the peak river discharge is high . inundation extent a...
+---------------------------------------------------------------------------
+Iter  220/2000 | Loss: 0.0268 (LM: 0.0245, Conf: 0.0235) | LR: 2.97e-04 | Modalities: [Both: 59.4%, Img-Only: 20.0%, Hydro-Only: 20.5%] | Speed: 2.99 it/s
+Iter  240/2000 | Loss: 0.0237 (LM: 0.0194, Conf: 0.0429) | LR: 2.96e-04 | Modalities: [Both: 59.5%, Img-Only: 19.9%, Hydro-Only: 20.6%] | Speed: 3.71 it/s
+Iter  260/2000 | Loss: 0.0129 (LM: 0.0110, Conf: 0.0191) | LR: 2.95e-04 | Modalities: [Both: 59.3%, Img-Only: 20.1%, Hydro-Only: 20.6%] | Speed: 3.71 it/s
+Iter  280/2000 | Loss: 0.0122 (LM: 0.0111, Conf: 0.0113) | LR: 2.94e-04 | Modalities: [Both: 59.4%, Img-Only: 20.0%, Hydro-Only: 20.6%] | Speed: 3.71 it/s
+Iter  300/2000 | Loss: 0.0289 (LM: 0.0261, Conf: 0.0279) | LR: 2.93e-04 | Modalities: [Both: 59.5%, Img-Only: 20.1%, Hydro-Only: 20.4%] | Speed: 3.71 it/s
+---------------------------------------------------------------------------
+Evaluating validation set across scenarios at step 300...
+  Val Loss (Both):       0.1498
+  Val Loss (Image Only): 0.2128
+  Val Loss (Hydro Only): 0.1938
+  Mean Across Scenarios: 0.1854
+
+  Sample Generation Verification (Val Sample 0):
+    [      Both] Conf=1.00 | Generated: this is a high flood event . the peak river discharge is extreme . inundation extent ...
+    [Image-Only] Conf=1.00 | Generated: this is a high flood event . the peak river discharge is low . inundation extent acro...
+    [Hydro-Only] Conf=0.98 | Generated: this is a severe flood event . the peak river discharge is extreme . inundation exten...
+---------------------------------------------------------------------------
+Iter  320/2000 | Loss: 0.0124 (LM: 0.0111, Conf: 0.0136) | LR: 2.91e-04 | Modalities: [Both: 59.4%, Img-Only: 20.2%, Hydro-Only: 20.4%] | Speed: 2.97 it/s
+Iter  340/2000 | Loss: 0.0083 (LM: 0.0072, Conf: 0.0108) | LR: 2.90e-04 | Modalities: [Both: 59.6%, Img-Only: 20.1%, Hydro-Only: 20.3%] | Speed: 3.71 it/s
+Iter  360/2000 | Loss: 0.0073 (LM: 0.0066, Conf: 0.0072) | LR: 2.88e-04 | Modalities: [Both: 59.7%, Img-Only: 20.1%, Hydro-Only: 20.2%] | Speed: 3.71 it/s
+Iter  380/2000 | Loss: 0.0266 (LM: 0.0236, Conf: 0.0306) | LR: 2.86e-04 | Modalities: [Both: 59.7%, Img-Only: 20.1%, Hydro-Only: 20.2%] | Speed: 3.71 it/s
+Iter  400/2000 | Loss: 0.0070 (LM: 0.0060, Conf: 0.0102) | LR: 2.84e-04 | Modalities: [Both: 59.6%, Img-Only: 20.2%, Hydro-Only: 20.2%] | Speed: 3.70 it/s
+---------------------------------------------------------------------------
+Evaluating validation set across scenarios at step 400...
+  Val Loss (Both):       0.1440
+  Val Loss (Image Only): 0.2974
+  Val Loss (Hydro Only): 0.1709
+  Mean Across Scenarios: 0.2041
+
+  Sample Generation Verification (Val Sample 0):
+    [      Both] Conf=1.00 | Generated: this is a high flood event . the peak river discharge is low . inundation extent acro...
+    [Image-Only] Conf=1.00 | Generated: this is a high flood event . the peak river discharge is low . inundation extent acro...
+    [Hydro-Only] Conf=0.99 | Generated: this is a severe flood event . the peak river discharge is extreme . inundation exten...
+---------------------------------------------------------------------------
+Iter  420/2000 | Loss: 0.0130 (LM: 0.0117, Conf: 0.0130) | LR: 2.82e-04 | Modalities: [Both: 59.6%, Img-Only: 20.2%, Hydro-Only: 20.3%] | Speed: 2.98 it/s
+Iter  440/2000 | Loss: 0.0064 (LM: 0.0056, Conf: 0.0074) | LR: 2.79e-04 | Modalities: [Both: 59.5%, Img-Only: 20.2%, Hydro-Only: 20.3%] | Speed: 3.71 it/s
+Iter  460/2000 | Loss: 0.0118 (LM: 0.0110, Conf: 0.0082) | LR: 2.77e-04 | Modalities: [Both: 59.6%, Img-Only: 20.1%, Hydro-Only: 20.3%] | Speed: 3.71 it/s
+Iter  480/2000 | Loss: 0.0042 (LM: 0.0035, Conf: 0.0070) | LR: 2.74e-04 | Modalities: [Both: 59.7%, Img-Only: 20.0%, Hydro-Only: 20.4%] | Speed: 3.71 it/s
+Iter  500/2000 | Loss: 0.0039 (LM: 0.0035, Conf: 0.0039) | LR: 2.72e-04 | Modalities: [Both: 59.6%, Img-Only: 20.0%, Hydro-Only: 20.4%] | Speed: 3.71 it/s
+---------------------------------------------------------------------------
+Evaluating validation set across scenarios at step 500...
+  Val Loss (Both):       0.1574
+  Val Loss (Image Only): 0.2049
+  Val Loss (Hydro Only): 0.2410
+  Mean Across Scenarios: 0.2011
+
+  Sample Generation Verification (Val Sample 0):
+    [      Both] Conf=1.00 | Generated: this is a severe flood event . the peak river discharge is high . inundation extent a...
+    [Image-Only] Conf=1.00 | Generated: this is a high flood event . the peak river discharge is low . inundation extent acro...
+    [Hydro-Only] Conf=0.99 | Generated: this is a severe flood event . the peak river discharge is extreme . inundation exten...
+---------------------------------------------------------------------------
+Iter  520/2000 | Loss: 0.0078 (LM: 0.0069, Conf: 0.0089) | LR: 2.69e-04 | Modalities: [Both: 59.7%, Img-Only: 20.0%, Hydro-Only: 20.3%] | Speed: 2.98 it/s
+Iter  540/2000 | Loss: 0.0116 (LM: 0.0099, Conf: 0.0169) | LR: 2.66e-04 | Modalities: [Both: 59.8%, Img-Only: 20.0%, Hydro-Only: 20.2%] | Speed: 3.71 it/s
+Iter  560/2000 | Loss: 0.0190 (LM: 0.0154, Conf: 0.0358) | LR: 2.63e-04 | Modalities: [Both: 59.9%, Img-Only: 20.0%, Hydro-Only: 20.1%] | Speed: 3.71 it/s
+Iter  580/2000 | Loss: 0.0026 (LM: 0.0022, Conf: 0.0044) | LR: 2.60e-04 | Modalities: [Both: 60.0%, Img-Only: 19.9%, Hydro-Only: 20.1%] | Speed: 3.71 it/s
+Iter  600/2000 | Loss: 0.0096 (LM: 0.0087, Conf: 0.0092) | LR: 2.56e-04 | Modalities: [Both: 60.0%, Img-Only: 19.9%, Hydro-Only: 20.1%] | Speed: 3.71 it/s
+---------------------------------------------------------------------------
+Evaluating validation set across scenarios at step 600...
+  Val Loss (Both):       0.1131
+  Val Loss (Image Only): 0.2326
+  Val Loss (Hydro Only): 0.1367
+  Mean Across Scenarios: 0.1608
+
+  Sample Generation Verification (Val Sample 0):
+    [      Both] Conf=1.00 | Generated: this is a high flood event . the peak river discharge is low . inundation extent acro...
+    [Image-Only] Conf=1.00 | Generated: this is a high flood event . the peak river discharge is low . inundation extent acro...
+    [Hydro-Only] Conf=0.97 | Generated: this is a severe flood event . the peak river discharge is high . inundation extent a...
+---------------------------------------------------------------------------
+Iter  620/2000 | Loss: 0.0020 (LM: 0.0017, Conf: 0.0027) | LR: 2.53e-04 | Modalities: [Both: 60.1%, Img-Only: 19.9%, Hydro-Only: 20.0%] | Speed: 2.98 it/s
+Iter  640/2000 | Loss: 0.0057 (LM: 0.0051, Conf: 0.0066) | LR: 2.50e-04 | Modalities: [Both: 60.1%, Img-Only: 19.9%, Hydro-Only: 20.0%] | Speed: 3.72 it/s
+Iter  660/2000 | Loss: 0.0042 (LM: 0.0036, Conf: 0.0057) | LR: 2.46e-04 | Modalities: [Both: 60.1%, Img-Only: 19.9%, Hydro-Only: 19.9%] | Speed: 3.72 it/s
+Iter  680/2000 | Loss: 0.0020 (LM: 0.0015, Conf: 0.0045) | LR: 2.43e-04 | Modalities: [Both: 60.1%, Img-Only: 19.9%, Hydro-Only: 20.0%] | Speed: 3.71 it/s
+Iter  700/2000 | Loss: 0.0050 (LM: 0.0044, Conf: 0.0058) | LR: 2.39e-04 | Modalities: [Both: 60.2%, Img-Only: 19.8%, Hydro-Only: 20.0%] | Speed: 3.71 it/s
+---------------------------------------------------------------------------
+Evaluating validation set across scenarios at step 700...
+  Val Loss (Both):       0.1869
+  Val Loss (Image Only): 0.2094
+  Val Loss (Hydro Only): 0.2564
+  Mean Across Scenarios: 0.2176
+
+  Sample Generation Verification (Val Sample 0):
+    [      Both] Conf=1.00 | Generated: this is a severe flood event . the peak river discharge is extreme . inundation exten...
+    [Image-Only] Conf=1.00 | Generated: this is a high flood event . the peak river discharge is low . inundation extent acro...
+    [Hydro-Only] Conf=0.99 | Generated: this is a severe flood event . the peak river discharge is extreme . inundation exten...
+---------------------------------------------------------------------------
+Iter  720/2000 | Loss: 0.0043 (LM: 0.0039, Conf: 0.0034) | LR: 2.35e-04 | Modalities: [Both: 60.3%, Img-Only: 19.8%, Hydro-Only: 19.9%] | Speed: 2.98 it/s
+Iter  740/2000 | Loss: 0.0013 (LM: 0.0012, Conf: 0.0010) | LR: 2.31e-04 | Modalities: [Both: 60.4%, Img-Only: 19.8%, Hydro-Only: 19.8%] | Speed: 3.72 it/s
+Iter  760/2000 | Loss: 0.0047 (LM: 0.0043, Conf: 0.0048) | LR: 2.27e-04 | Modalities: [Both: 60.3%, Img-Only: 19.8%, Hydro-Only: 19.8%] | Speed: 3.71 it/s
+Iter  780/2000 | Loss: 0.0039 (LM: 0.0034, Conf: 0.0045) | LR: 2.23e-04 | Modalities: [Both: 60.4%, Img-Only: 19.8%, Hydro-Only: 19.8%] | Speed: 3.72 it/s
+Iter  800/2000 | Loss: 0.0047 (LM: 0.0039, Conf: 0.0078) | LR: 2.19e-04 | Modalities: [Both: 60.4%, Img-Only: 19.9%, Hydro-Only: 19.8%] | Speed: 3.71 it/s
+---------------------------------------------------------------------------
+Evaluating validation set across scenarios at step 800...
+  Val Loss (Both):       0.1873
+  Val Loss (Image Only): 0.2777
+  Val Loss (Hydro Only): 0.2455
+  Mean Across Scenarios: 0.2368
+
+  Sample Generation Verification (Val Sample 0):
+    [      Both] Conf=1.00 | Generated: this is a severe flood event . the peak river discharge is extreme . inundation exten...
+    [Image-Only] Conf=1.00 | Generated: this is a high flood event . the peak river discharge is low . inundation extent acro...
+    [Hydro-Only] Conf=0.99 | Generated: this is a severe flood event . the peak river discharge is extreme . inundation exten...
+---------------------------------------------------------------------------
+Iter  820/2000 | Loss: 0.0020 (LM: 0.0017, Conf: 0.0023) | LR: 2.15e-04 | Modalities: [Both: 60.3%, Img-Only: 19.9%, Hydro-Only: 19.8%] | Speed: 2.98 it/s
+Iter  840/2000 | Loss: 0.0034 (LM: 0.0032, Conf: 0.0028) | LR: 2.11e-04 | Modalities: [Both: 60.3%, Img-Only: 19.9%, Hydro-Only: 19.8%] | Speed: 3.72 it/s
+Iter  860/2000 | Loss: 0.0042 (LM: 0.0038, Conf: 0.0047) | LR: 2.07e-04 | Modalities: [Both: 60.3%, Img-Only: 19.8%, Hydro-Only: 19.8%] | Speed: 3.72 it/s
+Iter  880/2000 | Loss: 0.0048 (LM: 0.0043, Conf: 0.0054) | LR: 2.02e-04 | Modalities: [Both: 60.2%, Img-Only: 19.9%, Hydro-Only: 19.8%] | Speed: 3.72 it/s
+Iter  900/2000 | Loss: 0.0053 (LM: 0.0048, Conf: 0.0051) | LR: 1.98e-04 | Modalities: [Both: 60.2%, Img-Only: 20.0%, Hydro-Only: 19.9%] | Speed: 3.72 it/s
+---------------------------------------------------------------------------
+Evaluating validation set across scenarios at step 900...
+  Val Loss (Both):       0.1175
+  Val Loss (Image Only): 0.2350
+  Val Loss (Hydro Only): 0.1772
+  Mean Across Scenarios: 0.1766
+
+  Sample Generation Verification (Val Sample 0):
+    [      Both] Conf=0.99 | Generated: this is a high flood event . the peak river discharge is moderate . inundation extent...
+    [Image-Only] Conf=1.00 | Generated: this is a high flood event . the peak river discharge is low . inundation extent acro...
+    [Hydro-Only] Conf=0.98 | Generated: this is a high flood event . the peak river discharge is high . inundation extent acr...
+---------------------------------------------------------------------------
+Iter  920/2000 | Loss: 0.0048 (LM: 0.0044, Conf: 0.0039) | LR: 1.94e-04 | Modalities: [Both: 60.1%, Img-Only: 20.0%, Hydro-Only: 19.9%] | Speed: 3.00 it/s
+Iter  940/2000 | Loss: 0.0025 (LM: 0.0021, Conf: 0.0040) | LR: 1.89e-04 | Modalities: [Both: 60.1%, Img-Only: 20.1%, Hydro-Only: 19.8%] | Speed: 3.73 it/s
+Iter  960/2000 | Loss: 0.0088 (LM: 0.0081, Conf: 0.0065) | LR: 1.85e-04 | Modalities: [Both: 60.1%, Img-Only: 20.1%, Hydro-Only: 19.8%] | Speed: 3.72 it/s
+Iter  980/2000 | Loss: 0.0017 (LM: 0.0015, Conf: 0.0018) | LR: 1.81e-04 | Modalities: [Both: 60.1%, Img-Only: 20.1%, Hydro-Only: 19.9%] | Speed: 3.72 it/s
+Iter 1000/2000 | Loss: 0.0024 (LM: 0.0020, Conf: 0.0040) | LR: 1.76e-04 | Modalities: [Both: 60.1%, Img-Only: 20.1%, Hydro-Only: 19.9%] | Speed: 3.72 it/s
+---------------------------------------------------------------------------
+Evaluating validation set across scenarios at step 1000...
+  Val Loss (Both):       0.2267
+  Val Loss (Image Only): 0.2259
+  Val Loss (Hydro Only): 0.2634
+  Mean Across Scenarios: 0.2387
+
+  Sample Generation Verification (Val Sample 0):
+    [      Both] Conf=1.00 | Generated: this is a high flood event . the peak river discharge is low . inundation extent acro...
+    [Image-Only] Conf=1.00 | Generated: this is a high flood event . the peak river discharge is low . inundation extent acro...
+    [Hydro-Only] Conf=0.98 | Generated: this is a severe flood event . the peak river discharge is high . inundation extent a...
+---------------------------------------------------------------------------
+Iter 1020/2000 | Loss: 0.0007 (LM: 0.0006, Conf: 0.0008) | LR: 1.72e-04 | Modalities: [Both: 60.0%, Img-Only: 20.1%, Hydro-Only: 19.9%] | Speed: 2.99 it/s
+Iter 1040/2000 | Loss: 0.0021 (LM: 0.0019, Conf: 0.0023) | LR: 1.67e-04 | Modalities: [Both: 60.1%, Img-Only: 20.1%, Hydro-Only: 19.9%] | Speed: 3.72 it/s
+Iter 1060/2000 | Loss: 0.0014 (LM: 0.0013, Conf: 0.0013) | LR: 1.63e-04 | Modalities: [Both: 60.0%, Img-Only: 20.1%, Hydro-Only: 19.9%] | Speed: 3.72 it/s
+Iter 1080/2000 | Loss: 0.0052 (LM: 0.0047, Conf: 0.0045) | LR: 1.58e-04 | Modalities: [Both: 60.0%, Img-Only: 20.1%, Hydro-Only: 19.9%] | Speed: 3.72 it/s
+Iter 1100/2000 | Loss: 0.0017 (LM: 0.0015, Conf: 0.0022) | LR: 1.54e-04 | Modalities: [Both: 60.0%, Img-Only: 20.1%, Hydro-Only: 19.9%] | Speed: 3.72 it/s
+---------------------------------------------------------------------------
+Evaluating validation set across scenarios at step 1100...
+  Val Loss (Both):       0.2316
+  Val Loss (Image Only): 0.1672
+  Val Loss (Hydro Only): 0.2389
+  Mean Across Scenarios: 0.2126
+
+  Sample Generation Verification (Val Sample 0):
+    [      Both] Conf=1.00 | Generated: this is a severe flood event . the peak river discharge is high . inundation extent a...
+    [Image-Only] Conf=1.00 | Generated: this is a high flood event . the peak river discharge is low . inundation extent acro...
+    [Hydro-Only] Conf=0.99 | Generated: this is a severe flood event . the peak river discharge is extreme . inundation exten...
+---------------------------------------------------------------------------
+Iter 1120/2000 | Loss: 0.0063 (LM: 0.0057, Conf: 0.0065) | LR: 1.49e-04 | Modalities: [Both: 60.0%, Img-Only: 20.1%, Hydro-Only: 19.9%] | Speed: 2.99 it/s
+Iter 1140/2000 | Loss: 0.0020 (LM: 0.0018, Conf: 0.0023) | LR: 1.45e-04 | Modalities: [Both: 60.0%, Img-Only: 20.1%, Hydro-Only: 19.9%] | Speed: 3.72 it/s
+Iter 1160/2000 | Loss: 0.0017 (LM: 0.0016, Conf: 0.0016) | LR: 1.41e-04 | Modalities: [Both: 59.9%, Img-Only: 20.1%, Hydro-Only: 19.9%] | Speed: 3.72 it/s
+Iter 1180/2000 | Loss: 0.0010 (LM: 0.0009, Conf: 0.0008) | LR: 1.36e-04 | Modalities: [Both: 60.0%, Img-Only: 20.1%, Hydro-Only: 19.9%] | Speed: 3.72 it/s
+Iter 1200/2000 | Loss: 0.0039 (LM: 0.0032, Conf: 0.0071) | LR: 1.32e-04 | Modalities: [Both: 60.0%, Img-Only: 20.1%, Hydro-Only: 19.9%] | Speed: 3.72 it/s
+---------------------------------------------------------------------------
+Evaluating validation set across scenarios at step 1200...
+  Val Loss (Both):       0.2728
+  Val Loss (Image Only): 0.2673
+  Val Loss (Hydro Only): 0.3102
+  Mean Across Scenarios: 0.2834
+
+  Sample Generation Verification (Val Sample 0):
+    [      Both] Conf=1.00 | Generated: this is a severe flood event . the peak river discharge is high . inundation extent a...
+    [Image-Only] Conf=1.00 | Generated: this is a high flood event . the peak river discharge is low . inundation extent acro...
+    [Hydro-Only] Conf=0.99 | Generated: this is a severe flood event . the peak river discharge is high . inundation extent a...
+---------------------------------------------------------------------------
+Iter 1220/2000 | Loss: 0.0019 (LM: 0.0017, Conf: 0.0013) | LR: 1.28e-04 | Modalities: [Both: 60.0%, Img-Only: 20.1%, Hydro-Only: 19.9%] | Speed: 2.96 it/s
+Iter 1240/2000 | Loss: 0.0011 (LM: 0.0007, Conf: 0.0037) | LR: 1.23e-04 | Modalities: [Both: 60.0%, Img-Only: 20.1%, Hydro-Only: 19.9%] | Speed: 3.72 it/s
+Iter 1260/2000 | Loss: 0.0004 (LM: 0.0004, Conf: 0.0002) | LR: 1.19e-04 | Modalities: [Both: 60.0%, Img-Only: 20.1%, Hydro-Only: 19.9%] | Speed: 3.72 it/s
+Iter 1280/2000 | Loss: 0.0003 (LM: 0.0002, Conf: 0.0010) | LR: 1.15e-04 | Modalities: [Both: 60.0%, Img-Only: 20.1%, Hydro-Only: 19.9%] | Speed: 3.72 it/s
+Iter 1300/2000 | Loss: 0.0030 (LM: 0.0026, Conf: 0.0034) | LR: 1.11e-04 | Modalities: [Both: 60.0%, Img-Only: 20.1%, Hydro-Only: 19.9%] | Speed: 3.72 it/s
+---------------------------------------------------------------------------
+Evaluating validation set across scenarios at step 1300...
+  Val Loss (Both):       0.2531
+  Val Loss (Image Only): 0.2481
+  Val Loss (Hydro Only): 0.2719
+  Mean Across Scenarios: 0.2577
+
+  Sample Generation Verification (Val Sample 0):
+    [      Both] Conf=1.00 | Generated: this is a high flood event . the peak river discharge is low . inundation extent acro...
+    [Image-Only] Conf=1.00 | Generated: this is a high flood event . the peak river discharge is low . inundation extent acro...
+    [Hydro-Only] Conf=1.00 | Generated: this is a severe flood event . the peak river discharge is high . inundation extent a...
+---------------------------------------------------------------------------
+Iter 1320/2000 | Loss: 0.0010 (LM: 0.0009, Conf: 0.0010) | LR: 1.07e-04 | Modalities: [Both: 60.0%, Img-Only: 20.1%, Hydro-Only: 19.9%] | Speed: 2.97 it/s
+Iter 1340/2000 | Loss: 0.0035 (LM: 0.0030, Conf: 0.0046) | LR: 1.03e-04 | Modalities: [Both: 60.0%, Img-Only: 20.1%, Hydro-Only: 19.9%] | Speed: 3.72 it/s
+Iter 1360/2000 | Loss: 0.0006 (LM: 0.0005, Conf: 0.0008) | LR: 9.88e-05 | Modalities: [Both: 60.0%, Img-Only: 20.1%, Hydro-Only: 19.9%] | Speed: 3.72 it/s
+Iter 1380/2000 | Loss: 0.0002 (LM: 0.0002, Conf: 0.0005) | LR: 9.49e-05 | Modalities: [Both: 60.0%, Img-Only: 20.1%, Hydro-Only: 19.9%] | Speed: 3.72 it/s
+Iter 1400/2000 | Loss: 0.0007 (LM: 0.0006, Conf: 0.0005) | LR: 9.12e-05 | Modalities: [Both: 60.0%, Img-Only: 20.1%, Hydro-Only: 20.0%] | Speed: 3.72 it/s
+---------------------------------------------------------------------------
+Evaluating validation set across scenarios at step 1400...
+  Val Loss (Both):       0.3062
+  Val Loss (Image Only): 0.2755
+  Val Loss (Hydro Only): 0.3176
+  Mean Across Scenarios: 0.2998
+
+  Sample Generation Verification (Val Sample 0):
+    [      Both] Conf=1.00 | Generated: this is a severe flood event . the peak river discharge is high . inundation extent a...
+    [Image-Only] Conf=1.00 | Generated: this is a high flood event . the peak river discharge is low . inundation extent acro...
+    [Hydro-Only] Conf=1.00 | Generated: this is a severe flood event . the peak river discharge is high . inundation extent a...
+---------------------------------------------------------------------------
+Iter 1420/2000 | Loss: 0.0012 (LM: 0.0010, Conf: 0.0014) | LR: 8.75e-05 | Modalities: [Both: 60.0%, Img-Only: 20.1%, Hydro-Only: 19.9%] | Speed: 2.99 it/s
+Iter 1440/2000 | Loss: 0.0007 (LM: 0.0006, Conf: 0.0009) | LR: 8.39e-05 | Modalities: [Both: 60.0%, Img-Only: 20.1%, Hydro-Only: 20.0%] | Speed: 3.72 it/s
+Iter 1460/2000 | Loss: 0.0002 (LM: 0.0002, Conf: 0.0002) | LR: 8.03e-05 | Modalities: [Both: 59.9%, Img-Only: 20.1%, Hydro-Only: 20.0%] | Speed: 3.71 it/s
+Iter 1480/2000 | Loss: 0.0022 (LM: 0.0019, Conf: 0.0028) | LR: 7.69e-05 | Modalities: [Both: 59.9%, Img-Only: 20.1%, Hydro-Only: 20.0%] | Speed: 3.71 it/s
+Iter 1500/2000 | Loss: 0.0001 (LM: 0.0001, Conf: 0.0001) | LR: 7.36e-05 | Modalities: [Both: 59.9%, Img-Only: 20.1%, Hydro-Only: 20.0%] | Speed: 3.71 it/s
+---------------------------------------------------------------------------
+Evaluating validation set across scenarios at step 1500...
+  Val Loss (Both):       0.3824
+  Val Loss (Image Only): 0.2939
+  Val Loss (Hydro Only): 0.3432
+  Mean Across Scenarios: 0.3399
+
+  Sample Generation Verification (Val Sample 0):
+    [      Both] Conf=1.00 | Generated: this is a severe flood event . the peak river discharge is high . inundation extent a...
+    [Image-Only] Conf=1.00 | Generated: this is a high flood event . the peak river discharge is low . inundation extent acro...
+    [Hydro-Only] Conf=1.00 | Generated: this is a severe flood event . the peak river discharge is high . inundation extent a...
+---------------------------------------------------------------------------
+Iter 1520/2000 | Loss: 0.0040 (LM: 0.0037, Conf: 0.0035) | LR: 7.03e-05 | Modalities: [Both: 59.8%, Img-Only: 20.2%, Hydro-Only: 20.0%] | Speed: 2.99 it/s
+Iter 1540/2000 | Loss: 0.0001 (LM: 0.0001, Conf: 0.0002) | LR: 6.72e-05 | Modalities: [Both: 59.8%, Img-Only: 20.2%, Hydro-Only: 20.0%] | Speed: 3.72 it/s
+Iter 1560/2000 | Loss: 0.0002 (LM: 0.0001, Conf: 0.0002) | LR: 6.42e-05 | Modalities: [Both: 59.8%, Img-Only: 20.2%, Hydro-Only: 20.0%] | Speed: 3.71 it/s
+Iter 1580/2000 | Loss: 0.0001 (LM: 0.0001, Conf: 0.0001) | LR: 6.13e-05 | Modalities: [Both: 59.8%, Img-Only: 20.1%, Hydro-Only: 20.0%] | Speed: 3.71 it/s
+Iter 1600/2000 | Loss: 0.0008 (LM: 0.0007, Conf: 0.0009) | LR: 5.85e-05 | Modalities: [Both: 59.9%, Img-Only: 20.1%, Hydro-Only: 20.0%] | Speed: 3.71 it/s
+---------------------------------------------------------------------------
+Evaluating validation set across scenarios at step 1600...
+  Val Loss (Both):       0.3414
+  Val Loss (Image Only): 0.2973
+  Val Loss (Hydro Only): 0.3703
+  Mean Across Scenarios: 0.3363
+
+  Sample Generation Verification (Val Sample 0):
+    [      Both] Conf=1.00 | Generated: this is a severe flood event . the peak river discharge is high . inundation extent a...
+    [Image-Only] Conf=1.00 | Generated: this is a high flood event . the peak river discharge is low . inundation extent acro...
+    [Hydro-Only] Conf=1.00 | Generated: this is a severe flood event . the peak river discharge is high . inundation extent a...
+---------------------------------------------------------------------------
+Iter 1620/2000 | Loss: 0.0014 (LM: 0.0012, Conf: 0.0021) | LR: 5.58e-05 | Modalities: [Both: 59.9%, Img-Only: 20.1%, Hydro-Only: 20.0%] | Speed: 2.98 it/s
+Iter 1640/2000 | Loss: 0.0065 (LM: 0.0059, Conf: 0.0061) | LR: 5.32e-05 | Modalities: [Both: 59.9%, Img-Only: 20.1%, Hydro-Only: 20.0%] | Speed: 3.72 it/s
+Iter 1660/2000 | Loss: 0.0003 (LM: 0.0003, Conf: 0.0006) | LR: 5.08e-05 | Modalities: [Both: 59.9%, Img-Only: 20.1%, Hydro-Only: 20.0%] | Speed: 3.71 it/s
+Iter 1680/2000 | Loss: 0.0002 (LM: 0.0001, Conf: 0.0003) | LR: 4.85e-05 | Modalities: [Both: 59.9%, Img-Only: 20.1%, Hydro-Only: 20.0%] | Speed: 3.71 it/s
+Iter 1700/2000 | Loss: 0.0003 (LM: 0.0003, Conf: 0.0000) | LR: 4.63e-05 | Modalities: [Both: 59.9%, Img-Only: 20.1%, Hydro-Only: 20.0%] | Speed: 3.71 it/s
+---------------------------------------------------------------------------
+Evaluating validation set across scenarios at step 1700...
+  Val Loss (Both):       0.3424
+  Val Loss (Image Only): 0.2830
+  Val Loss (Hydro Only): 0.3903
+  Mean Across Scenarios: 0.3386
+
+  Sample Generation Verification (Val Sample 0):
+    [      Both] Conf=1.00 | Generated: this is a severe flood event . the peak river discharge is extreme . inundation exten...
+    [Image-Only] Conf=1.00 | Generated: this is a high flood event . the peak river discharge is low . inundation extent acro...
+    [Hydro-Only] Conf=1.00 | Generated: this is a severe flood event . the peak river discharge is extreme . inundation exten...
+---------------------------------------------------------------------------
+Iter 1720/2000 | Loss: 0.0010 (LM: 0.0009, Conf: 0.0011) | LR: 4.42e-05 | Modalities: [Both: 59.9%, Img-Only: 20.1%, Hydro-Only: 20.0%] | Speed: 2.98 it/s
+Iter 1740/2000 | Loss: 0.0002 (LM: 0.0002, Conf: 0.0001) | LR: 4.23e-05 | Modalities: [Both: 60.0%, Img-Only: 20.1%, Hydro-Only: 20.0%] | Speed: 3.71 it/s
+Iter 1760/2000 | Loss: 0.0001 (LM: 0.0001, Conf: 0.0002) | LR: 4.05e-05 | Modalities: [Both: 60.0%, Img-Only: 20.1%, Hydro-Only: 20.0%] | Speed: 3.71 it/s
+Iter 1780/2000 | Loss: 0.0001 (LM: 0.0001, Conf: 0.0001) | LR: 3.88e-05 | Modalities: [Both: 60.0%, Img-Only: 20.1%, Hydro-Only: 20.0%] | Speed: 3.71 it/s
+Iter 1800/2000 | Loss: 0.0006 (LM: 0.0005, Conf: 0.0006) | LR: 3.73e-05 | Modalities: [Both: 60.0%, Img-Only: 20.1%, Hydro-Only: 20.0%] | Speed: 3.71 it/s
+---------------------------------------------------------------------------
+Evaluating validation set across scenarios at step 1800...
+  Val Loss (Both):       0.3729
+  Val Loss (Image Only): 0.2945
+  Val Loss (Hydro Only): 0.3869
+  Mean Across Scenarios: 0.3515
+
+  Sample Generation Verification (Val Sample 0):
+    [      Both] Conf=1.00 | Generated: this is a severe flood event . the peak river discharge is extreme . inundation exten...
+    [Image-Only] Conf=1.00 | Generated: this is a high flood event . the peak river discharge is low . inundation extent acro...
+    [Hydro-Only] Conf=1.00 | Generated: this is a severe flood event . the peak river discharge is high . inundation extent a...
+---------------------------------------------------------------------------
+Iter 1820/2000 | Loss: 0.0008 (LM: 0.0007, Conf: 0.0008) | LR: 3.59e-05 | Modalities: [Both: 60.0%, Img-Only: 20.0%, Hydro-Only: 20.0%] | Speed: 2.97 it/s
+Iter 1840/2000 | Loss: 0.0000 (LM: 0.0000, Conf: 0.0000) | LR: 3.47e-05 | Modalities: [Both: 60.0%, Img-Only: 20.0%, Hydro-Only: 20.0%] | Speed: 3.72 it/s
+Iter 1860/2000 | Loss: 0.0000 (LM: 0.0000, Conf: 0.0001) | LR: 3.36e-05 | Modalities: [Both: 60.0%, Img-Only: 20.0%, Hydro-Only: 19.9%] | Speed: 3.71 it/s
+Iter 1880/2000 | Loss: 0.0000 (LM: 0.0000, Conf: 0.0000) | LR: 3.26e-05 | Modalities: [Both: 60.0%, Img-Only: 20.1%, Hydro-Only: 19.9%] | Speed: 3.71 it/s
+Iter 1900/2000 | Loss: 0.0000 (LM: 0.0000, Conf: 0.0000) | LR: 3.18e-05 | Modalities: [Both: 60.0%, Img-Only: 20.1%, Hydro-Only: 19.9%] | Speed: 3.71 it/s
+---------------------------------------------------------------------------
+Evaluating validation set across scenarios at step 1900...
+  Val Loss (Both):       0.3612
+  Val Loss (Image Only): 0.2979
+  Val Loss (Hydro Only): 0.3855
+  Mean Across Scenarios: 0.3482
+
+  Sample Generation Verification (Val Sample 0):
+    [      Both] Conf=1.00 | Generated: this is a severe flood event . the peak river discharge is high . inundation extent a...
+    [Image-Only] Conf=1.00 | Generated: this is a high flood event . the peak river discharge is low . inundation extent acro...
+    [Hydro-Only] Conf=1.00 | Generated: this is a severe flood event . the peak river discharge is high . inundation extent a...
+---------------------------------------------------------------------------
+Iter 1920/2000 | Loss: 0.0000 (LM: 0.0000, Conf: 0.0000) | LR: 3.12e-05 | Modalities: [Both: 60.0%, Img-Only: 20.1%, Hydro-Only: 19.9%] | Speed: 2.98 it/s
+Iter 1940/2000 | Loss: 0.0004 (LM: 0.0004, Conf: 0.0004) | LR: 3.07e-05 | Modalities: [Both: 60.0%, Img-Only: 20.1%, Hydro-Only: 19.9%] | Speed: 3.72 it/s
+Iter 1960/2000 | Loss: 0.0000 (LM: 0.0000, Conf: 0.0000) | LR: 3.03e-05 | Modalities: [Both: 60.0%, Img-Only: 20.1%, Hydro-Only: 19.9%] | Speed: 3.71 it/s
+Iter 1980/2000 | Loss: 0.0011 (LM: 0.0010, Conf: 0.0005) | LR: 3.01e-05 | Modalities: [Both: 60.0%, Img-Only: 20.1%, Hydro-Only: 19.9%] | Speed: 3.71 it/s
+Iter 2000/2000 | Loss: 0.0000 (LM: 0.0000, Conf: 0.0000) | LR: 3.00e-05 | Modalities: [Both: 60.0%, Img-Only: 20.1%, Hydro-Only: 19.9%] | Speed: 3.71 it/s
+---------------------------------------------------------------------------
+Evaluating validation set across scenarios at step 2000...
+  Val Loss (Both):       0.4330
+  Val Loss (Image Only): 0.3011
+  Val Loss (Hydro Only): 0.4221
+  Mean Across Scenarios: 0.3854
+
+  Sample Generation Verification (Val Sample 0):
+    [      Both] Conf=1.00 | Generated: this is a severe flood event . the peak river discharge is high . inundation extent a...
+    [Image-Only] Conf=1.00 | Generated: this is a high flood event . the peak river discharge is low . inundation extent acro...
+    [Hydro-Only] Conf=1.00 | Generated: this is a severe flood event . the peak river discharge is high . inundation extent a...
+---------------------------------------------------------------------------
+
+===========================================================================
+Training Complete! Best Validation Loss across scenarios: 0.1377
+Best checkpoint: models/checkpoints/best_model.pt
+===========================================================================
+========================================================================
+ Training Complete! Evaluating Best Model on Test Set Across Scenarios...
+========================================================================
+========================================================================================
+  DOWNSTREAM FACTUAL EVALUATION (Held-out Years: [10], Samples: all 10)
+========================================================================================
+Scenario     | Sev Acc  | Fact Acc  | Halluc   | PeakQ Acc  | Area Acc  | Mean Conf | Low Conf %
+----------------------------------------------------------------------------------------
+both         | 90.0%   | 85.0%    | 12.8%   | 70.0%     | 80.0%    | 0.979     | 0.0%
+image_only   | 90.0%   | 87.5%    | 12.5%   | 60.0%     | 100.0%    | 0.977     | 0.0%
+hydro_only   | 80.0%   | 75.0%    | 23.1%   | 60.0%     | 60.0%    | 0.970     | 0.0%
+========================================================================================
+
+========================================================================
+  FLOOD SLM - FACT-BASED EVALUATION REPORT
+========================================================================
+
+  Overall Fact Accuracy:    85.0%
+  Hallucination Rate:      12.8%
+  Extraction Rate:         97.5%
+
+  Fact Slot             Extracted    Correct   Accuracy
+  ----------------------------------------------------
+  severity                 10/10        9/10       90.0%
+  peak_q_bin               10/10        7/10       70.0%
+  area_bin                  9/10        8/10       80.0%
+  dominant_depth           10/10       10/10      100.0%
+
+  Classification: severity
+  Category                 Prec    Rec     F1  Support
+  --------------------------------------------------
+  extreme                  0.00   0.00   0.00        0
+  high                     0.90   1.00   0.95        9
+  low                      0.00   0.00   0.00        0
+  moderate                 0.00   0.00   0.00        1
+  severe                   0.00   0.00   0.00        0
+  macro_avg                0.45   0.50   0.47       10
+
+  Classification: peak_q_bin
+  Category                 Prec    Rec     F1  Support
+  --------------------------------------------------
+  extreme                  0.00   0.00   0.00        0
+  high                     0.50   1.00   0.67        2
+  low                      0.67   1.00   0.80        2
+  moderate                 1.00   0.60   0.75        5
+  very low                 0.00   0.00   0.00        1
+  macro_avg                0.54   0.65   0.55       10
+
+  Classification: area_bin
+  Category                 Prec    Rec     F1  Support
+  --------------------------------------------------
+  extensive                0.75   1.00   0.86        3
+  minimal                  1.00   1.00   1.00        2
+  moderate                 1.00   0.75   0.86        4
+  severe                   0.00   0.00   0.00        0
+  macro_avg                0.92   0.92   0.90        9
+
+========================================================================
+
+--- Graceful Degradation & Robustness Analysis ---
+  * Both Modalities: Full multimodal context delivers highest overall confidence (0.98).
+  * Image Only:      Spatial extent accuracy remains resilient (100.0%), while missing discharge causes peak-Q estimation to degrade gracefully.
+  * Hydro Only:      Discharge timing & peak-Q remain resilient (60.0%), while missing inundation map causes spatial area metrics to degrade gracefully.
+
+Saved evaluation report to: logs/evaluation_report_92652.md
+========================================================================
+ Job Completed Successfully!
+ End Time: Sat Oct 31 15:10:13 IST 2026
+ Evaluation report saved to: logs/evaluation_report_92652.md
+========================================================================
