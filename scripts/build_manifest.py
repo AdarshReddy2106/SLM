@@ -47,7 +47,8 @@ except ImportError:
 # 0.  PATHS
 # ===================================================================
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
-IMAGES_DIR   = PROJECT_ROOT / "images"
+FLOOD_DATA_DIR = PROJECT_ROOT / "BTP_FLOOD_DATA"
+IMAGES_DIR   = FLOOD_DATA_DIR 
 EXCEL_PATH   = PROJECT_ROOT / "Inputs_graphs.xlsx"
 DATA_DIR     = PROJECT_ROOT / "data"
 DATA_DIR.mkdir(exist_ok=True)
@@ -465,12 +466,25 @@ def main():
     for year_idx in range(1, 11):
         for plan_idx in range(1, 11):
             sample_id = f"year{year_idx}_plan{plan_idx}"
-            image_rel = f"images/year{year_idx}/plan{plan_idx}.jpeg"
-            image_abs = IMAGES_DIR / f"year{year_idx}" / f"plan{plan_idx}.jpeg"
+            
+            # Candidate paths for the flood map
+            candidates = [
+                IMAGES_DIR / f"year{year_idx}" / f"plan{plan_idx}" / f"plan{plan_idx}.jpeg",
+                IMAGES_DIR / f"year{year_idx}" / f"plan{plan_idx}.jpeg",
+                PROJECT_ROOT / "BTP_FLOOD_DATA" / f"year{year_idx}" / f"plan{plan_idx}" / f"plan{plan_idx}.jpeg",
+                PROJECT_ROOT / "images" / f"year{year_idx}" / f"plan{plan_idx}.jpeg",
+            ]
+            image_abs = None
+            for cand in candidates:
+                if cand.exists():
+                    image_abs = cand
+                    break
 
-            if not image_abs.exists():
-                print(f"  ⚠ MISSING: {image_rel}")
+            if image_abs is None:
+                print(f"  ⚠ MISSING flood map: year {year_idx}, plan {plan_idx}")
                 continue
+
+            image_rel = str(image_abs.relative_to(PROJECT_ROOT)).replace("\\", "/")
 
             # --- Extract hydrograph features ---
             hydro = extract_hydrograph_features(wb, year_idx, plan_idx)

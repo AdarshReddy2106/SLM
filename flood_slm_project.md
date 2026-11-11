@@ -13,7 +13,7 @@ SLM/
 │   ├── manifest.jsonl                    ← JSONL version of the master manifest
 │   └── discharge_timeseries.csv          ← Wide-format hourly discharge time-series
 │
-├── images/                               ← Raw flood-depth JPEG maps (existing)
+├── BTP_FLOOD_DATA/                        ← Raw flood-depth JPEG maps & hydrographs (10 years × 10 plans)
 │   ├── year1/ … year10/                  ← 10 years × 10 plans = 100 maps
 │   └── classes.jpg                       ← Water-depth class legend
 │

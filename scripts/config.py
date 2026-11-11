@@ -19,7 +19,8 @@ except ImportError:
 # ==============================================================================
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 DATA_DIR = PROJECT_ROOT / "data"
-IMAGES_DIR = PROJECT_ROOT / "images"
+FLOOD_DATA_DIR = PROJECT_ROOT / "BTP_FLOOD_DATA"
+IMAGES_DIR = FLOOD_DATA_DIR 
 EXCEL_PATH = PROJECT_ROOT / "Inputs_graphs.xlsx"
 MANIFEST_CSV = DATA_DIR / "manifest.csv"
 MANIFEST_JSONL = DATA_DIR / "manifest.jsonl"

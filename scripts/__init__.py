@@ -12,6 +12,7 @@ try:
     from .config import (
         PROJECT_ROOT,
         DATA_DIR,
+        FLOOD_DATA_DIR,
         IMAGES_DIR,
         EXCEL_PATH,
         MANIFEST_CSV,
@@ -52,6 +53,7 @@ __all__ = [
     "SPECIAL_TOKENS",
     "PROJECT_ROOT",
     "DATA_DIR",
+    "FLOOD_DATA_DIR",
     "IMAGES_DIR",
     "EXCEL_PATH",
     "MANIFEST_CSV",

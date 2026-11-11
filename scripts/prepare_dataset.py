@@ -347,6 +347,19 @@ def prepare_flood_dataset():
 
         # Spatial direction & patch counts
         img_file = PROJECT_ROOT / row["image_path"]
+        if not img_file.exists():
+            y_val, p_val = row["year"], row["plan"]
+            alt_candidates = [
+                PROJECT_ROOT / "BTP_FLOOD_DATA" / f"year{y_val}" / f"plan{p_val}" / f"plan{p_val}.jpeg",
+                PROJECT_ROOT / "BTP_FLOOD_DATA" / f"year{y_val}" / f"plan{p_val}.jpeg",
+                PROJECT_ROOT / "images" / f"year{y_val}" / f"plan{p_val}.jpeg",
+            ]
+            for cand in alt_candidates:
+                if cand.exists():
+                    img_file = cand
+                    row["image_path"] = str(cand.relative_to(PROJECT_ROOT)).replace("\\", "/")
+                    manifest_updated = True
+                    break
         if row.get("severe_hazard_direction"):
             parts = row["severe_hazard_direction"].strip().split()
             row_dir = parts[0] if len(parts) > 0 else "central"
@@ -438,6 +451,17 @@ def prepare_flood_dataset():
     for idx, sample in enumerate(parsed_samples):
         img_file = PROJECT_ROOT / sample["image_rel_path"]
         if not img_file.exists():
+            y_val, p_val = sample["year"], sample["plan"]
+            alt_candidates = [
+                PROJECT_ROOT / "BTP_FLOOD_DATA" / f"year{y_val}" / f"plan{p_val}" / f"plan{p_val}.jpeg",
+                PROJECT_ROOT / "BTP_FLOOD_DATA" / f"year{y_val}" / f"plan{p_val}.jpeg",
+                PROJECT_ROOT / "images" / f"year{y_val}" / f"plan{p_val}.jpeg",
+            ]
+            for cand in alt_candidates:
+                if cand.exists():
+                    img_file = cand
+                    break
+        if not img_file.exists():
             print(f"Warning: Image file missing: {img_file}")
             continue
             
@@ -499,7 +523,7 @@ def prepare_flood_dataset():
             
     if len(processed_records) == 0:
         raise RuntimeError(
-            f"ERROR: 0 records were processed! Please verify that images exist in {PROJECT_ROOT / 'images'}."
+            f"ERROR: 0 records were processed! Please verify that images exist in {PROJECT_ROOT / 'BTP_FLOOD_DATA'}."
         )
 
     # 5. Save the Full Processed PyTorch Dataset

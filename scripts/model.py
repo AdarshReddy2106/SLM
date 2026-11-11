@@ -20,8 +20,7 @@ Components:
   CausalSelfAttention  fused QKV + PyTorch SDPA (FlashAttention when available)
   MLP                  Linear -> GELU -> Linear
   Block                pre-LayerNorm residual block
-  FloodSLM             fusion + modality dropout + decoder + tied LM head
-                       + confidence head for uncertainty estimation
+  FloodSLM             fusion + modality dropout + decoder + tied LM head + confidence head for uncertainty estimation
 """
 
 import math

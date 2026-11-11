@@ -36,7 +36,7 @@ SLM/
 │   ├── manifest.csv               # Master manifest (100 samples)
 │   ├── vocab.json                 # Domain closed vocabulary (546 tokens)
 │   └── processed_dataset.pt       # Preprocessed tensor records
-├── images/                        # Raw flood inundation maps (10 years × 10 plans)
+├── BTP_FLOOD_DATA/                # Raw flood inundation maps & hydrographs (10 years × 10 plans)
 ├── models/
 │   └── checkpoints/               # Saved model checkpoints (.pt)
 ├── logs/                          # Training metrics & evaluation reports
