@@ -26,8 +26,49 @@ except ImportError:
     torch = None
 
 from scripts.config import (
-    DATA_DIR, SPECIAL_TOKENS, default_model
+    DATA_DIR, SPECIAL_TOKENS, default_model, BPE_VOCAB_SIZE
 )
+
+try:
+    from tokenizers import Tokenizer as HFTokenizer, models, pre_tokenizers, decoders, trainers
+except ImportError:  # word-level fallback still works without the library
+    HFTokenizer = None
+
+BPE_TOKENIZER_FILE = "tokenizer.json"
+
+
+def train_bpe_tokenizer(texts: List[str], out_dir: Path,
+                        vocab_size: int = BPE_VOCAB_SIZE) -> "HFTokenizer":
+    """
+    Train a byte-level BPE tokenizer FROM SCRATCH on our own corpus (no pretrained
+    weights or vocabularies). Byte-level means any string — any language, symbol
+    or typo — can be encoded, so <|unk|> is never produced.
+
+    Writes out_dir/tokenizer.json (full tokenizer) and out_dir/vocab.json
+    ({token2id, id2token}) for inspection and backward compatibility.
+    """
+    if HFTokenizer is None:
+        raise ImportError("pip install tokenizers")
+    specials = list(SPECIAL_TOKENS.values())          # fixed order -> stable ids 0..N
+    tok = HFTokenizer(models.BPE())
+    tok.pre_tokenizer = pre_tokenizers.ByteLevel(add_prefix_space=False)
+    tok.decoder = decoders.ByteLevel()
+    trainer = trainers.BpeTrainer(
+        vocab_size=vocab_size,
+        min_frequency=2,
+        special_tokens=specials,
+        initial_alphabet=pre_tokenizers.ByteLevel.alphabet(),
+        show_progress=False,
+    )
+    tok.train_from_iterator(texts, trainer=trainer)
+    out_dir = Path(out_dir)
+    tok.save(str(out_dir / BPE_TOKENIZER_FILE))
+    token2id = dict(sorted(tok.get_vocab().items(), key=lambda kv: kv[1]))
+    with open(out_dir / "vocab.json", "w", encoding="utf-8") as f:
+        json.dump({"token2id": token2id,
+                   "id2token": {i: t for t, i in token2id.items()}},
+                  f, indent=2, ensure_ascii=False)
+    return tok
 
 
 class FloodTokenizer:
@@ -56,15 +97,24 @@ class FloodTokenizer:
         """
         if vocab_path is None:
             vocab_path = DATA_DIR / "vocab.json"
+        vocab_path = Path(vocab_path)
 
-        with open(vocab_path, "r", encoding="utf-8") as f:
-            vocab_data = json.load(f)
-
-        self.token2id: Dict[str, int] = vocab_data["token2id"]
-        # id2token keys in JSON are strings, convert to int
-        self.id2token: Dict[int, str] = {
-            int(k): v for k, v in vocab_data["id2token"].items()
-        }
+        # Byte-level BPE (subword) mode when a trained tokenizer.json sits next to
+        # vocab.json: any input text encodes without <|unk|>.
+        self._bpe = None
+        bpe_path = vocab_path.parent / BPE_TOKENIZER_FILE
+        if bpe_path.exists() and HFTokenizer is not None:
+            self._bpe = HFTokenizer.from_file(str(bpe_path))
+            self.token2id = dict(self._bpe.get_vocab())
+            self.id2token = {i: t for t, i in self.token2id.items()}
+        else:
+            with open(vocab_path, "r", encoding="utf-8") as f:
+                vocab_data = json.load(f)
+            self.token2id: Dict[str, int] = vocab_data["token2id"]
+            # id2token keys in JSON are strings, convert to int
+            self.id2token: Dict[int, str] = {
+                int(k): v for k, v in vocab_data["id2token"].items()
+            }
 
         self.vocab_size: int = len(self.token2id)
         self.block_size: int = default_model.block_size
@@ -81,6 +131,9 @@ class FloodTokenizer:
         self.desc_start_id: int = self.token2id[SPECIAL_TOKENS["desc_start"]]
         self.missing_image_id: int = self.token2id[SPECIAL_TOKENS["missing_image"]]
         self.missing_hydro_id: int = self.token2id[SPECIAL_TOKENS["missing_hydro"]]
+        # Note delimiters (absent in legacy word vocabularies)
+        self.note_start_id: Optional[int] = self.token2id.get(SPECIAL_TOKENS["note_start"])
+        self.note_end_id: Optional[int] = self.token2id.get(SPECIAL_TOKENS["note_end"])
 
         # Word-splitting regex: splits on whitespace, keeps words, symbols, and punctuation
         self._word_pattern = re.compile(r">=|<=|[\w']+|[.,!?;:()—–≥<>]")
@@ -101,6 +154,8 @@ class FloodTokenizer:
         Returns:
             List of integer token IDs.
         """
+        if self._bpe is not None:
+            return self._bpe.encode(text, add_special_tokens=False).ids
         words = self._word_pattern.findall(text)
         # Exact-case hits (uppercase bin tokens like PEAK_Q_HIGH) are kept;
         # everything else is lowercased.
@@ -125,6 +180,16 @@ class FloodTokenizer:
             self.desc_start_id, self.missing_image_id,
             self.missing_hydro_id,
         }
+        if self._bpe is not None:
+            special_ids |= {i for i in (self.note_start_id, self.note_end_id) if i is not None}
+            kept = []
+            for token_id in ids:
+                if token_id == self.eos_id:
+                    break
+                if skip_special and token_id in special_ids:
+                    continue
+                kept.append(token_id)
+            return self._bpe.decode(kept, skip_special_tokens=False)
         tokens = []
         for token_id in ids:
             if skip_special and token_id in special_ids:
@@ -278,6 +343,8 @@ class FloodTokenizer:
             "desc_start": self.desc_start_id,
             "missing_image": self.missing_image_id,
             "missing_hydro": self.missing_hydro_id,
+            **({"note_start": self.note_start_id} if self.note_start_id is not None else {}),
+            **({"note_end": self.note_end_id} if self.note_end_id is not None else {}),
             "pad_token": self.pad_id,
             "bos_token": self.bos_id,
             "eos_token": self.eos_id,

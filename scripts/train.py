@@ -164,6 +164,9 @@ def train(args: argparse.Namespace):
         seed=args.seed,
         pad_token_id=tokenizer.pad_id,
         eos_token_id=tokenizer.eos_id,
+        note_start_id=tokenizer.note_start_id,
+        note_end_id=tokenizer.note_end_id,
+        note_prob=args.note_prob,
     )
     print(f"Train samples: {len(train_ds)}, Val samples: {len(val_ds)}, Test samples: {len(test_ds)}")
 
@@ -368,6 +371,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--eval_interval", type=int, default=50, help="Evaluation interval")
     parser.add_argument("--log_interval", type=int, default=10, help="Console log interval")
     parser.add_argument("--modality_dropout_prob", type=float, default=0.20, help="Probability of dropping each modality")
+    parser.add_argument("--note_prob", type=float, default=0.5, help="Probability a training sample includes its user note as context")
     parser.add_argument("--confidence_weight", type=float, default=0.1, help="Weight for confidence calibration loss")
     parser.add_argument("--seed", type=int, default=42, help="Random seed for reproducibility")
     parser.add_argument("--device", type=str, default="cuda" if torch.cuda.is_available() else "cpu", help="Device to use")

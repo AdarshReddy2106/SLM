@@ -24,7 +24,7 @@ Components:
 """
 
 import math
-from typing import Dict, Optional, Tuple
+from typing import Dict, List, Optional, Tuple
 
 import torch
 import torch.nn as nn
@@ -234,7 +234,8 @@ class FloodSLM(nn.Module):
         banned = [special_token_ids[k] for k in (
             "pad", "bos", "image_start", "image_end", "hydro_start", "hydro_end",
             "desc_start", "missing_image", "missing_hydro", "unk",
-        )]
+            "note_start", "note_end",
+        ) if k in special_token_ids]
         self.register_buffer("banned_ids", torch.tensor(banned, dtype=torch.long), persistent=False)
 
         # --- Confidence / uncertainty head ---
@@ -506,9 +507,14 @@ class FloodSLM(nn.Module):
         max_new_tokens: int = 200,
         temperature: float = 0.8,
         top_k: int = 50,
+        prompt_ids: Optional[List[int]] = None,
     ) -> Dict:
         """
         Generate text autoregressively with uncertainty tracking.
+
+        prompt_ids: optional context tokens placed after <|desc_start|> before
+            generation starts — e.g. <|note_start|> user note <|note_end|>.
+            They are not returned in token_ids.
 
         Returns dict with token_ids, confidences, mean_confidence,
         image_available, hydro_available, low_confidence.
@@ -564,8 +570,12 @@ class FloodSLM(nn.Module):
         prefix_len = prefix_seq.shape[1]
 
         eos_id = self.special_token_ids.get("eos", -1)
-        generated_ids: list[int] = []
+        prompt = list(prompt_ids or [])
+        n_prompt = len(prompt)
+        generated_ids: list[int] = prompt
         token_confs: list[float] = []
+        # Never run past the positional-embedding table
+        max_new_tokens = min(max_new_tokens, cfg.block_size - prefix_len - n_prompt)
 
         for _step in range(max_new_tokens):
             if len(generated_ids) == 0:
@@ -609,7 +619,7 @@ class FloodSLM(nn.Module):
 
         mean_conf = sum(token_confs) / max(len(token_confs), 1)
         return {
-            "token_ids": generated_ids,
+            "token_ids": generated_ids[n_prompt:],
             "confidences": token_confs,
             "mean_confidence": mean_conf,
             "image_available": has_image,

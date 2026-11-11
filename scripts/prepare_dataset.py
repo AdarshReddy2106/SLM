@@ -32,8 +32,16 @@ from scripts.config import (
     DEPTH_CLASSES, SEVERITY_LEVELS, PEAK_Q_BINS, FLOODED_PCT_BINS,
     VOLUME_BINS, RISING_LIMB_BINS, LAG_TIME_BINS, RECESSION_BINS, DEEP_HAZARD_BINS,
     CLASS5_COVERAGE_BINS, CLASS4_COVERAGE_BINS, ROW_DIRECTIONS, COL_DIRECTIONS, VALID_SPATIAL_DIRECTIONS,
-    SPECIAL_TOKENS, default_model, default_training
+    SPECIAL_TOKENS, default_model, default_training,
+    USER_NOTES_DIR, MAX_NOTE_TOKENS,
 )
+from scripts.tokenizer import FloodTokenizer, train_bpe_tokenizer
+from scripts.text_variants import (
+    build_slot_values, generate_description, generate_variants, template_vocabulary_text,
+)
+
+# Number of paraphrased target descriptions stored per sample (index 0 = canonical)
+N_TEXT_VARIANTS = 64
 
 # Reference RGB colors for Classes 1 to 5
 REFERENCE_COLORS = {
@@ -104,10 +112,20 @@ def compute_spatial_direction(grid_tokens: np.ndarray, grid_densities: np.ndarra
 
 
 def format_binned_description(sample: Dict[str, Any]) -> str:
+    """Canonical (reference) description — the first phrasing of every fact."""
+    values, branch = build_slot_values(sample, get_bin)
+    return generate_description(values, branch, canonical=True)
+
+
+def format_description_variants(sample: Dict[str, Any], n: int, seed: int) -> List[str]:
+    """[canonical] + (n-1) paraphrased descriptions carrying identical facts."""
+    values, branch = build_slot_values(sample, get_bin)
+    return generate_variants(values, branch, n=n, seed=seed)
+
+
+def _legacy_format_binned_description(sample: Dict[str, Any]) -> str:
     """
-    Generate a strictly factual, scenario-specific telemetry summary.
-    Eliminates all subjective consequence filler, narrative recommendations,
-    and trailing action boilerplate.
+    (Legacy, unused) original single fixed template, kept for reference.
     """
     severity = sample["severity_label"]
     q_bin = get_bin(sample["hydro_peak_discharge_cumec"], PEAK_Q_BINS)
@@ -406,9 +424,12 @@ def prepare_flood_dataset():
             "image_rel_path": row["image_path"],
             "raw_description": row["description"],
         }
-        binned_desc = format_binned_description(sample)
-        sample["binned_description"] = binned_desc
-        all_binned_descriptions.append(binned_desc)
+        variants = format_description_variants(
+            sample, n=N_TEXT_VARIANTS, seed=sample["year"] * 1000 + sample["plan"]
+        )
+        sample["binned_description"] = variants[0]
+        sample["description_variants"] = variants
+        all_binned_descriptions.extend(variants)
         parsed_samples.append(sample)
 
     # Save enriched manifest columns if computed
@@ -423,18 +444,34 @@ def prepare_flood_dataset():
         print(f"Enriched and saved directional columns to {MANIFEST_CSV}")
         
     # 2. Build Closed Vocabulary
-    vocab = ClosedVocabulary()
-    # Only the templated (binned) descriptions are fitted: they are the training
-    # targets and contain no split-specific numbers. Fitting raw descriptions
-    # would leak held-out-year numbers into the vocabulary.
-    vocab.fit_text_corpus(all_binned_descriptions)
-    print(f"Closed Vocabulary size: {len(vocab)} unique domain tokens")
-    
-    # Save vocabulary
-    vocab_path = DATA_DIR / "vocab.json"
-    with open(vocab_path, "w", encoding="utf-8") as f:
-        json.dump({"token2id": vocab.token2id, "id2token": vocab.id2token}, f, indent=2)
-    print(f"Saved vocabulary to: {vocab_path}")
+    # 2a. Load per-plan user notes (model INPUT context): user_notes/yearX/planY.txt
+    notes_found = 0
+    for s in parsed_samples:
+        p = USER_NOTES_DIR / f"year{s['year']}" / f"plan{s['plan']}.txt"
+        s["user_note"] = p.read_text(encoding="utf-8").strip() if p.exists() else ""
+        notes_found += bool(s["user_note"])
+    print(f"User notes found: {notes_found}/{len(parsed_samples)} (from {USER_NOTES_DIR})")
+
+    # 2b. Train the from-scratch byte-level BPE tokenizer.
+    # Corpus: fact paraphrases + training-year notes (years 1-8 only, no held-out
+    # leakage) + synthetic note corpus generated from random statistics.
+    corpus = list(template_vocabulary_text()) + all_binned_descriptions
+    corpus += [s["user_note"] for s in parsed_samples if s["year"] <= 8 and s["user_note"]]
+    extra = USER_NOTES_DIR / "extra_corpus.txt"
+    if extra.exists():
+        corpus += [l for l in extra.read_text(encoding="utf-8").splitlines() if l.strip()]
+    train_bpe_tokenizer(corpus, DATA_DIR)
+    vocab = FloodTokenizer(vocab_path=DATA_DIR / "vocab.json")
+    print(f"BPE vocabulary size: {vocab.vocab_size} tokens "
+          f"(trained on {len(corpus)} texts; saved data/tokenizer.json + data/vocab.json)")
+
+    # Sanity check: no training text may contain <|unk|> (byte-level guarantees this)
+    bad = [t for t in all_binned_descriptions if vocab.unk_id in vocab.encode(t)]
+    if bad:
+        raise RuntimeError(f"{len(bad)} descriptions contain unknown tokens, e.g.: {bad[0]}")
+    n_unique = len(set(all_binned_descriptions))
+    print(f"Distinct training descriptions: {n_unique} "
+          f"({N_TEXT_VARIANTS} variants x {len(parsed_samples)} samples)")
     
     # 3. Compute Train-Split Normalization Statistics for Hydrographs
     # Standardize based on Years 1 to 8 (Prevents leakage from Val Year 9 and Test Year 10)
@@ -484,9 +521,13 @@ def prepare_flood_dataset():
             sample["hydro_recession_rate"] / 50.0,
         ], dtype=np.float32)
         
-        # Tokenize text description
+        # Tokenize text descriptions (index 0 = canonical reference)
+        variant_ids = [
+            torch.tensor(vocab.encode(t), dtype=torch.long)
+            for t in sample["description_variants"]
+        ]
         tokenized_desc = vocab.encode(sample["binned_description"])
-        
+
         processed_records.append({
             "sample_id": sample["sample_id"],
             "year": sample["year"],
@@ -498,6 +539,11 @@ def prepare_flood_dataset():
             "hydro_series": torch.tensor(normalized_q, dtype=torch.float32),      # (128,)
             "hydro_summary": torch.tensor(summary_vec, dtype=torch.float32),       # (8,)
             "text_token_ids": torch.tensor(tokenized_desc, dtype=torch.long),      # (SeqLen,)
+            "text_variant_ids": variant_ids,                                     # list of (SeqLen_k,)
+            "note_text": sample["user_note"],
+            "note_ids": torch.tensor(vocab.encode(sample["user_note"])[:MAX_NOTE_TOKENS],
+                                     dtype=torch.long),                          # (NoteLen,) may be empty
+            "description_variants": sample["description_variants"],
             "binned_description": sample["binned_description"],
             "raw_description": sample["raw_description"],
             "ground_truth_facts": {

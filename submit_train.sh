@@ -1,40 +1,51 @@
 #!/bin/bash
 # ==============================================================================
 # SLURM Job Submission Script for Multimodal Flood SLM Training
-# Cluster: IIT Palakkad Madhava HPC Cluster
-# Target: GPU Partition (NVIDIA H100 80GB, 256GB RAM)
+# Cluster: IIT Palakkad Madhava HPC Cluster (RHEL 9.4, SLURM)
+# Target:  GPU partition (2 GPUs per node, max walltime 12:00:00)
+#
+# BEFORE SUBMITTING (run once on the login node, inside the project folder):
+#   1. mkdir -p logs                  # SLURM writes the .out/.err files here; it
+#                                     # must exist BEFORE the job starts
+#   2. Install the BPE tokenizer library into the env (compute nodes may have
+#      no internet):
+#        module load anaconda3-2024
+#        source /home/apps/compilers/anaconda3/2024/bin/activate
+#        conda activate flood_slm
+#        pip install tokenizers
+#   3. Make sure these were uploaded with the code:
+#        user_notes/   (per-plan notes: user_notes/yearX/planY.txt)
+#        data/manifest.csv, BTP_FLOOD_DATA/
+#   4. If this file was edited on Windows, fix line endings:  sed -i 's/\r$//' submit_train.sh
+#
+# Submit:   sbatch submit_train.sh
+# Monitor:  squeue --me        Cancel:  scancel <jobid>
 # ==============================================================================
 
 # ------------------------------------------------------------------------------
 # 1. SLURM Directives (Madhava Cluster Specifications)
 # ------------------------------------------------------------------------------
 #SBATCH --job-name=flood_slm_train             # Job name
-#SBATCH --partition=gpu                        # GPU partition on Madhava (Max time: 12:00:00)
-#SBATCH --nodes=1                              # Run on a single compute node
-#SBATCH --ntasks=1                             # 1 task (single process training)
-#SBATCH --cpus-per-task=8                      # 8 CPU cores for PyTorch DataLoader workers
-#SBATCH --gres=gpu:1                           # Request 1 NVIDIA H100 GPU (2 GPUs per node)
-#SBATCH --mem=32G                              # Memory allocation (Node has 256GB RAM)
-#SBATCH --time=04:00:00                        # Walltime (HH:MM:SS) - Partition max limit is 12:00:00
-#SBATCH --output=logs/%x_%j.out                # Standard output log (logs/flood_slm_train_<jobid>.out)
-#SBATCH --error=logs/%x_%j.err                 # Standard error log (logs/flood_slm_train_<jobid>.err)
+#SBATCH --partition=gpu                        # GPU partition (max time 12:00:00)
+#SBATCH --nodes=1                              # Single compute node
+#SBATCH --ntasks=1                             # Single process training
+#SBATCH --cpus-per-task=8                      # CPU cores for preprocessing / data loading
+#SBATCH --gres=gpu:1                           # 1 GPU (required tag for the gpu partition)
+#SBATCH --mem=32G                              # Memory
+#SBATCH --time=02:00:00                        # 4000 iters ~20-25 min on one GPU; margin included
+#SBATCH --output=logs/%x_%j.out                # logs/flood_slm_train_<jobid>.out
+#SBATCH --error=logs/%x_%j.err                 # logs/flood_slm_train_<jobid>.err
 
 # ------------------------------------------------------------------------------
 # 2. Directory & Path Setup
 # ------------------------------------------------------------------------------
-# Move to the directory from where the job was submitted
 cd "$SLURM_SUBMIT_DIR"
-
-# Ensure log, data, and checkpoint directories exist
 mkdir -p logs models/checkpoints data
 
-# Set unbuffered I/O so logs stream in real-time to the .out file
 export PYTHONUNBUFFERED=1
+export PYTHONIOENCODING=utf-8                  # notes/descriptions contain non-ASCII (-, >=)
 export OMP_NUM_THREADS=$SLURM_CPUS_PER_TASK
 
-# ------------------------------------------------------------------------------
-# 3. Environment & Conda Activation (From Madhava AIML Cluster Script)
-# ------------------------------------------------------------------------------
 echo "========================================================================"
 echo " Starting Job: $SLURM_JOB_NAME (Job ID: $SLURM_JOB_ID)"
 echo " Running on Host: $(hostname)"
@@ -42,18 +53,16 @@ echo " Start Time: $(date)"
 echo " Working Dir: $(pwd)"
 echo "========================================================================"
 
-# Purge and load Anaconda module as per Madhava manual
+# ------------------------------------------------------------------------------
+# 3. Environment (Conda, as per Madhava manual)
+# ------------------------------------------------------------------------------
 module purge
 module load anaconda3-2024 2>/dev/null || true
 source /home/apps/compilers/anaconda3/2024/bin/activate 2>/dev/null || true
 
-# Activate the unpacked conda-pack environment
 source "$HOME/.conda/envs/flood_slm/bin/activate" 2>/dev/null || conda activate flood_slm
-
-# Fail-safe: ensure Python from flood_slm is first in PATH
 export PATH="$HOME/.conda/envs/flood_slm/bin:$PATH"
 
-# Verify Python and GPU availability
 echo "Python binary: $(which python)"
 python -c "import torch; print(f'PyTorch: {torch.__version__} | CUDA available: {torch.cuda.is_available()} | Device: {torch.cuda.get_device_name(0) if torch.cuda.is_available() else \"None\"}')"
 
@@ -63,50 +72,76 @@ nvidia-smi
 echo "------------------------------------------------------------------------"
 
 # ------------------------------------------------------------------------------
-# 4. Pre-flight Check: Processed Dataset Verification
+# 4. Pre-flight Checks
 # ------------------------------------------------------------------------------
-# Ensure data/manifest.csv is present
+# 4a. Required Python packages (tokenizers = from-scratch BPE vocabulary)
+python -c "import tokenizers, numpy, PIL; print(f'tokenizers {tokenizers.__version__} OK')"
+if [ $? -ne 0 ]; then
+    echo "Error: missing Python package. On the login node run:"
+    echo "       conda activate flood_slm && pip install tokenizers numpy pillow"
+    exit 1
+fi
+
+# 4b. Manifest
 if [ ! -f "data/manifest.csv" ] && [ -f "manifest.csv" ]; then
-    mkdir -p data
     cp manifest.csv data/manifest.csv
 fi
-
-# Build manifest if missing
 if [ ! -f "data/manifest.csv" ]; then
     echo "Manifest not found. Building manifest from BTP_FLOOD_DATA..."
-    python -m scripts.build_manifest
+    python -m scripts.build_manifest || { echo "Error: manifest build failed!"; exit 1; }
 fi
 
-echo "Building / refreshing processed dataset with latest domain descriptions and vocab..."
+# 4c. Per-plan user notes (model input context). Generate only if missing,
+#     so hand-edited notes are never overwritten.
+if [ ! -f "user_notes/year1/plan1.txt" ] || [ ! -f "user_notes/extra_corpus.txt" ]; then
+    echo "User notes not found. Generating user_notes/yearX/planY.txt ..."
+    python user_notes/generate_notes.py || { echo "Error: note generation failed!"; exit 1; }
+fi
+echo "User notes present: $(ls user_notes/year*/plan*.txt 2>/dev/null | wc -l) files"
+
+# 4d. Build dataset: 64 description variants/sample + train BPE tokenizer
+#     (data/tokenizer.json + data/vocab.json) + processed_dataset.pt
+echo "Building processed dataset, description variants and BPE vocabulary..."
 python -m scripts.prepare_dataset
 if [ $? -ne 0 ]; then
     echo "Error: Dataset preprocessing failed!"
     exit 1
 fi
 
+# Old checkpoints were trained with the previous 82-word vocabulary and cannot
+# be loaded with the new BPE vocabulary - move them aside instead of deleting.
+if ls models/checkpoints/*.pt >/dev/null 2>&1; then
+    OLD_DIR="models/checkpoints/old_before_${SLURM_JOB_ID}"
+    mkdir -p "$OLD_DIR"
+    mv models/checkpoints/*.pt "$OLD_DIR"/
+    echo "Moved previous checkpoints to $OLD_DIR"
+fi
+
 # ------------------------------------------------------------------------------
-# 5. Training Execution
+# 5. Training
 # ------------------------------------------------------------------------------
 echo "========================================================================"
 echo " Launching Multimodal Flood SLM Training..."
 echo "========================================================================"
 
 # Hyperparameters:
-# - batch_size 16 with grad_accum 2 = effective batch size 32
+# - batch_size 16 x grad_accum 2 = effective batch 32
 # - modality_dropout_prob 0.20 (20% image dropped, 20% hydro dropped, 60% both)
-# - max_iters: 2000 (Adjust as desired; H100 trains very quickly)
-# - eval_interval: 100
+# - note_prob 0.50: half the samples include their user note as context
+# - max_iters 4000: targets now vary (64 phrasings/sample), so the model needs
+#   more steps than the old single-template run (which hit loss 0.0000)
 python -m scripts.train \
     --batch_size 16 \
     --gradient_accumulation_steps 2 \
     --learning_rate 3e-4 \
     --min_learning_rate 3e-5 \
-    --max_iters 2000 \
-    --warmup_iters 100 \
-    --lr_decay_iters 2000 \
-    --eval_interval 100 \
+    --max_iters 4000 \
+    --warmup_iters 200 \
+    --lr_decay_iters 4000 \
+    --eval_interval 200 \
     --log_interval 20 \
     --modality_dropout_prob 0.20 \
+    --note_prob 0.5 \
     --seed 42 \
     --checkpoint_dir "models/checkpoints" \
     --log_dir "logs"
@@ -117,20 +152,28 @@ if [ $TRAIN_EXIT_CODE -ne 0 ]; then
     exit $TRAIN_EXIT_CODE
 fi
 
+# ------------------------------------------------------------------------------
+# 6. Evaluation on held-out Year 10 across 4 scenarios:
+#    both | image_only | hydro_only   (no user note - headline fact accuracy)
+#    both_with_note                  (map + hydrograph + user note)
+# ------------------------------------------------------------------------------
 echo "========================================================================"
-echo " Training Complete! Evaluating Best Model on Test Set Across Scenarios..."
+echo " Training Complete! Evaluating Best Model on Test Set..."
 echo "========================================================================"
 
-# ------------------------------------------------------------------------------
-# 6. Post-Training Evaluation across All 3 Modality Configurations
-# ------------------------------------------------------------------------------
 python -m scripts.evaluate \
     --checkpoint "models/checkpoints/best_model.pt" \
     --dataset_path "data/processed_dataset.pt" \
     --vocab_path "data/vocab.json" \
     --output_report "logs/evaluation_report_${SLURM_JOB_ID}.md" \
     --test_years 10 \
-    --max_new_tokens 140
+    --max_new_tokens 180
+
+EVAL_EXIT_CODE=$?
+if [ $EVAL_EXIT_CODE -ne 0 ]; then
+    echo "Evaluation terminated with error code $EVAL_EXIT_CODE"
+    exit $EVAL_EXIT_CODE
+fi
 
 echo "========================================================================"
 echo " Job Completed Successfully!"

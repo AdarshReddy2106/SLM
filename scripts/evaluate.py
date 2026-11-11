@@ -30,7 +30,7 @@ from scripts.config import (
 )
 from scripts.tokenizer import FloodTokenizer
 from scripts.model import FloodSLM
-from scripts.dataset import create_data_loaders, FloodMultimodalDataset
+from scripts.dataset import create_data_loaders, FloodMultimodalDataset, build_note_context
 from scripts.fact_evaluator import FactEvaluator, extract_all_facts, FACT_SLOTS
 
 
@@ -168,18 +168,31 @@ class HydrologyEvaluator:
         predictions: List[Dict[str, Any]] = []
 
         for item in records:
+            # Optional user-note context ("both_with_note" scenario)
+            prompt_ids = None
+            if scenario == "both_with_note":
+                scenario_inputs = "both"
+                note_ids = item.get("note_ids")
+                if (note_ids is not None and len(note_ids) > 0
+                        and self.tokenizer.note_start_id is not None):
+                    prompt_ids = build_note_context(
+                        note_ids, self.tokenizer.note_start_id, self.tokenizer.note_end_id
+                    ).tolist()
+            else:
+                scenario_inputs = scenario
+
             # Prepare inputs according to scenario
-            if scenario == "both":
+            if scenario_inputs == "both":
                 img_tokens = item["image_tokens"].unsqueeze(0).to(self.device)
                 img_dens = item["image_densities"].unsqueeze(0).to(self.device)
                 hyd_series = item["hydro_series"].unsqueeze(0).to(self.device)
                 hyd_summ = item["hydro_summary"].unsqueeze(0).to(self.device)
-            elif scenario == "image_only":
+            elif scenario_inputs == "image_only":
                 img_tokens = item["image_tokens"].unsqueeze(0).to(self.device)
                 img_dens = item["image_densities"].unsqueeze(0).to(self.device)
                 hyd_series = None
                 hyd_summ = None
-            elif scenario == "hydro_only":
+            elif scenario_inputs == "hydro_only":
                 img_tokens = None
                 img_dens = None
                 hyd_series = item["hydro_series"].unsqueeze(0).to(self.device)
@@ -195,6 +208,7 @@ class HydrologyEvaluator:
                 hydro_summary=hyd_summ,
                 max_new_tokens=max_new_tokens,
                 temperature=0.6,
+                prompt_ids=prompt_ids,
             )
 
             gen_text = self.tokenizer.decode(gen["token_ids"])
@@ -287,7 +301,9 @@ def run_evaluation(
     all_metrics: Dict[str, Dict[str, float]] = {}
     all_predictions: Dict[str, List[Dict[str, Any]]] = {}
 
-    scenarios = ["both", "image_only", "hydro_only"]
+    # Headline scenarios use NO user note (facts must come from map/hydrograph);
+    # "both_with_note" additionally feeds the plan's user note as context.
+    scenarios = ["both", "image_only", "hydro_only", "both_with_note"]
     sample_info = f"first {max_samples}" if max_samples else f"all {len(test_ds)}"
     print("=" * 88)
     print(f"  DOWNSTREAM FACTUAL EVALUATION (Held-out Years: {test_years}, Samples: {sample_info})")

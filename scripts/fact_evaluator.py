@@ -27,6 +27,7 @@ from scripts.config import (
     CLASS5_COVERAGE_BINS, CLASS4_COVERAGE_BINS, ROW_DIRECTIONS, COL_DIRECTIONS, VALID_SPATIAL_DIRECTIONS,
     SEVERITY_LEVELS, DEPTH_CLASSES,
 )
+from scripts.text_variants import extract_facts_from_templates
 
 
 # ----------------------------------------------------------------------
@@ -273,17 +274,24 @@ def extract_all_facts(text: str) -> Dict[str, Optional[str]]:
         Dict with keys from FACT_SLOTS. Values are the extracted token
         strings, or None if extraction failed (= hallucination / malformed).
     """
+    # 1. Paraphrase-grammar parser (handles every phrasing the model is trained on)
+    facts = extract_facts_from_templates(text)
+    # 2. Legacy regex fallbacks for anything the grammar parser did not find
+    legacy = {
+        "severity": extract_severity,
+        "peak_q_bin": extract_peak_q_bin,
+        "area_bin": extract_area_bin,
+        "dominant_depth": extract_dominant_depth,
+        "volume_tier": extract_volume_tier,
+        "rising_limb_bin": extract_rising_limb_bin,
+        "lag_time_bin": extract_lag_time_bin,
+        "class5_tier": extract_class5_tier,
+        "class4_tier": extract_class4_tier,
+        "spatial_direction": extract_spatial_direction,
+    }
     return {
-        "severity": extract_severity(text),
-        "peak_q_bin": extract_peak_q_bin(text),
-        "area_bin": extract_area_bin(text),
-        "dominant_depth": extract_dominant_depth(text),
-        "volume_tier": extract_volume_tier(text),
-        "rising_limb_bin": extract_rising_limb_bin(text),
-        "lag_time_bin": extract_lag_time_bin(text),
-        "class5_tier": extract_class5_tier(text),
-        "class4_tier": extract_class4_tier(text),
-        "spatial_direction": extract_spatial_direction(text),
+        slot: (facts.get(slot) if facts.get(slot) is not None else fn(text))
+        for slot, fn in legacy.items()
     }
 
 

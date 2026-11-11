@@ -222,7 +222,14 @@ SPECIAL_TOKENS = {
     "missing_image": "<|missing_image|>",
     "missing_hydro": "<|missing_hydro|>",
     "unknown": "<|unk|>",
+    "note_start": "<|note_start|>",   # optional user note (context only, no loss)
+    "note_end": "<|note_end|>",
 }
+
+# User notes (free text per plan, model INPUT): user_notes/yearX/planY.txt
+USER_NOTES_DIR = PROJECT_ROOT / "user_notes"
+MAX_NOTE_TOKENS = 200          # notes longer than this are truncated
+BPE_VOCAB_SIZE = 4096          # target size of the from-scratch byte-level BPE vocabulary
 
 
 # Default instantiated configs for convenience

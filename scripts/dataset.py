@@ -19,6 +19,16 @@ from scripts.config import (
 )
 
 
+def build_note_context(note_ids, note_start_id: int, note_end_id: int) -> torch.Tensor:
+    """<|note_start|> note tokens <|note_end|> as a 1-D LongTensor."""
+    note_ids = torch.as_tensor(note_ids, dtype=torch.long)
+    return torch.cat([
+        torch.tensor([note_start_id], dtype=torch.long),
+        note_ids,
+        torch.tensor([note_end_id], dtype=torch.long),
+    ])
+
+
 class FloodMultimodalDataset(Dataset):
     """
     Multimodal Dataset for Flood SLM.
@@ -42,9 +52,20 @@ class FloodMultimodalDataset(Dataset):
         fixed_mode: Optional[str] = None,
         seed: Optional[int] = None,
         years: Optional[List[int]] = None,
+        note_prob: float = 0.5,
+        use_notes: bool = False,
+        note_start_id: Optional[int] = None,
+        note_end_id: Optional[int] = None,
     ):
         super().__init__()
         self.split = split
+        # User-note context: training includes the plan's note with probability
+        # note_prob (note dropout, so the model must still read map + hydrograph);
+        # val/test include it only when use_notes=True.
+        self.note_prob = float(note_prob)
+        self.use_notes = bool(use_notes)
+        self.note_start_id = note_start_id
+        self.note_end_id = note_end_id
         self.modality_dropout_prob = float(modality_dropout_prob)
         self.fixed_mode = fixed_mode  # None, "both", "image_only", "hydro_only"
         self.seed = seed
@@ -120,14 +141,35 @@ class FloodMultimodalDataset(Dataset):
 
         self.modality_counts[mode] += 1
 
+        # Text target: training samples a random paraphrase each time the record
+        # is drawn (same facts, different wording); val/test use the canonical one.
+        text_ids = item["text_token_ids"]
+        variants = item.get("text_variant_ids")
+        if self.split == "train" and self.fixed_mode is None and variants:
+            text_ids = variants[self.rng.randint(len(variants))]
+
+        # Optional user-note context, prepended to the text stream (no loss on it)
+        n_context = 0
+        note_ids = item.get("note_ids")
+        if (note_ids is not None and len(note_ids) > 0 and self.note_start_id is not None):
+            if self.split == "train" and self.fixed_mode is None:
+                include = self.rng.random() < self.note_prob
+            else:
+                include = self.use_notes
+            if include:
+                context = build_note_context(note_ids, self.note_start_id, self.note_end_id)
+                text_ids = torch.cat([context, text_ids])
+                n_context = len(context)
+
         return {
+            "n_context": n_context,
             "image_tokens": item["image_tokens"],
             "image_densities": item["image_densities"],
             "hydro_series": item["hydro_series"],
             "hydro_summary": item["hydro_summary"],
             "image_present": torch.tensor(img_pres, dtype=torch.float32),
             "hydro_present": torch.tensor(hyd_pres, dtype=torch.float32),
-            "text_token_ids": item["text_token_ids"],
+            "text_token_ids": text_ids,
             "sample_id": item["sample_id"],
             "year": item["year"],
             "plan": item["plan"],
@@ -166,6 +208,10 @@ def pad_multimodal_collate(
             text_token_ids[i, :L] = t_ids
             text_targets[i, :L] = t_ids
             text_targets[i, L] = eos_token_id
+            # Note context is input only: no loss on predicting note tokens
+            n_ctx = int(item.get("n_context", 0))
+            if n_ctx > 0:
+                text_targets[i, :n_ctx] = -100
         else:
             text_targets[i, 0] = eos_token_id
 
@@ -201,6 +247,9 @@ def create_data_loaders(
     num_workers: int = 0,
     pad_token_id: int = 0,
     eos_token_id: int = 2,
+    note_start_id: Optional[int] = None,
+    note_end_id: Optional[int] = None,
+    note_prob: float = 0.5,
 ) -> Tuple[
     DataLoader, DataLoader, DataLoader,
     FloodMultimodalDataset, FloodMultimodalDataset, FloodMultimodalDataset
@@ -234,6 +283,9 @@ def create_data_loaders(
         modality_dropout_prob=modality_dropout_prob,
         seed=seed,
         years=train_years,
+        note_prob=note_prob,
+        note_start_id=note_start_id,
+        note_end_id=note_end_id,
     )
 
     val_ds = FloodMultimodalDataset(
