@@ -204,7 +204,7 @@ class TrainingConfig:
 
     # Cross-Validation 
     n_splits: int = 5                # 5-fold cross validation grouped by Year (2 years held out per fold)
-    eval_year_holdout: List[int] = field(default_factory=lambda: [9, 10])  # Canonical benchmark split
+    eval_year_holdout: List[int] = field(default_factory=lambda: [10])  # Canonical benchmark split (Year 10)
 
 
 # ==============================================================================

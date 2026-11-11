@@ -157,6 +157,9 @@ def train(args: argparse.Namespace):
     train_loader, val_loader, test_loader, train_ds, val_ds, test_ds = create_data_loaders(
         dataset_path=Path(args.dataset_path),
         batch_size=args.batch_size,
+        train_years=args.train_years,
+        val_years=args.val_years,
+        test_years=args.test_years,
         modality_dropout_prob=args.modality_dropout_prob,
         seed=args.seed,
         pad_token_id=tokenizer.pad_id,
@@ -368,6 +371,9 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--confidence_weight", type=float, default=0.1, help="Weight for confidence calibration loss")
     parser.add_argument("--seed", type=int, default=42, help="Random seed for reproducibility")
     parser.add_argument("--device", type=str, default="cuda" if torch.cuda.is_available() else "cpu", help="Device to use")
+    parser.add_argument("--train_years", type=int, nargs="+", default=[1, 2, 3, 4, 5, 6, 7, 8], help="Years for training")
+    parser.add_argument("--val_years", type=int, nargs="+", default=[9], help="Years for validation")
+    parser.add_argument("--test_years", type=int, nargs="+", default=[10], help="Years for testing")
     parser.add_argument("--dataset_path", type=str, default=str(DATA_DIR / "processed_dataset.pt"), help="Processed dataset path")
     parser.add_argument("--vocab_path", type=str, default=str(DATA_DIR / "vocab.json"), help="Vocab JSON path")
     parser.add_argument("--checkpoint_dir", type=str, default=str(CHECKPOINTS_DIR), help="Checkpoint directory")

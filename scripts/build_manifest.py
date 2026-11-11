@@ -29,7 +29,10 @@ if hasattr(sys.stderr, "reconfigure"):
     sys.stderr.reconfigure(encoding="utf-8")
 
 import numpy as np
-from PIL import Image
+try:
+    from PIL import Image
+except ImportError:
+    Image = None
 
 from scripts.prepare_dataset import process_flood_map, compute_spatial_direction
 
@@ -39,9 +42,7 @@ from scripts.prepare_dataset import process_flood_map, compute_spatial_direction
 try:
     import openpyxl
 except ImportError:
-    print("Installing openpyxl …")
-    os.system(f"{sys.executable} -m pip install openpyxl")
-    import openpyxl
+    openpyxl = None
 
 # ===================================================================
 # 0.  PATHS
@@ -282,6 +283,91 @@ def extract_hydrograph_features(wb, year_idx: int, plan_idx: int) -> dict:
     }
 
 
+def extract_hydrograph_from_csv(csv_path: Path, year_idx: int, plan_idx: int) -> dict:
+    """
+    Extract summary features from a plan's discharge hydrograph CSV (Time, Discharge)
+    located in BTP_FLOOD_DATA/year{Y}/plan{P}/plan{P}.csv.
+    """
+    times = []
+    discharges = []
+    with open(csv_path, "r", encoding="utf-8") as f:
+        reader = csv.DictReader(f)
+        for idx, row in enumerate(reader):
+            t_val = row.get("Time")
+            q_val = row.get("Discharge")
+            if q_val is None:
+                continue
+            try:
+                q = float(q_val)
+            except (ValueError, TypeError):
+                continue
+            discharges.append(q)
+
+            if t_val and ":" in str(t_val):
+                parts = str(t_val).split(":")
+                hours = float(parts[0]) + float(parts[1]) / 60.0
+            elif t_val is not None:
+                try:
+                    hours = float(t_val)
+                except (ValueError, TypeError):
+                    hours = float(idx)
+            else:
+                hours = float(idx)
+            times.append(hours)
+
+    if not discharges:
+        return {"error": f"No discharge data in {csv_path}"}
+
+    discharges = np.array(discharges, dtype=np.float64)
+    times_arr = np.array(times, dtype=np.float64)
+
+    dt = np.diff(times_arr)
+    dt[dt < 0] += 24  # handle midnight wrap
+    cum_hours = np.concatenate([[0], np.cumsum(dt)])
+    total_duration = float(cum_hours[-1])
+
+    peak_q = float(discharges.max())
+    peak_idx = int(discharges.argmax())
+    time_to_peak = float(cum_hours[peak_idx])
+    base_flow = float(discharges.min())
+    mean_q = float(discharges.mean())
+
+    if len(cum_hours) > 1:
+        volume = float(np.trapezoid(discharges, cum_hours)) if hasattr(np, "trapezoid") else float(np.trapz(discharges, cum_hours))
+    else:
+        volume = 0.0
+
+    if time_to_peak > 0:
+        rising_rate = (peak_q - discharges[0]) / time_to_peak
+    else:
+        rising_rate = 0.0
+
+    if peak_idx < len(discharges) - 1 and (cum_hours[-1] - cum_hours[peak_idx]) > 0:
+        recession_rate = (peak_q - discharges[-1]) / (cum_hours[-1] - cum_hours[peak_idx])
+    else:
+        recession_rate = 0.0
+
+    station_header, _ = STATION_YEARS.get(year_idx, ("Thiruneermalai", 1976))
+    multipliers = [1.0, 0.2, 0.4, 0.6, 0.8, 1.2, 1.4, 1.6, 1.8, 2.0]
+    multiplier = multipliers[plan_idx - 1] if 1 <= plan_idx <= len(multipliers) else 1.0
+
+    return {
+        "station": station_header,
+        "discharge_multiplier": multiplier,
+        "peak_discharge_cumec": round(peak_q, 2),
+        "mean_discharge_cumec": round(mean_q, 2),
+        "base_flow_cumec": round(base_flow, 2),
+        "total_volume_cumec_hr": round(volume, 2),
+        "duration_hours": round(total_duration, 1),
+        "time_to_peak_hours": round(time_to_peak, 1),
+        "rising_limb_rate_cumec_per_hr": round(rising_rate, 2),
+        "recession_rate_cumec_per_hr": round(recession_rate, 2),
+        "n_timesteps": len(discharges),
+        "discharge_values": [round(float(q), 2) for q in discharges],
+        "time_hours": [round(float(t), 2) for t in cum_hours],
+    }
+
+
 # ===================================================================
 # 3.  SEVERITY CLASSIFICATION
 # ===================================================================
@@ -456,10 +542,18 @@ def main():
     print("  Flood-Description SLM — Manifest Builder")
     print("=" * 70)
 
-    # Load workbook
-    print(f"\n📂 Loading Excel workbook: {EXCEL_PATH}")
-    wb = openpyxl.load_workbook(str(EXCEL_PATH), data_only=True)
-    print(f"   Sheets found: {wb.sheetnames}")
+    # Load workbook if present
+    wb = None
+    if EXCEL_PATH.exists():
+        try:
+            print(f"\n📂 Loading Excel workbook: {EXCEL_PATH}")
+            wb = openpyxl.load_workbook(str(EXCEL_PATH), data_only=True)
+            print(f"   Sheets found: {wb.sheetnames}")
+        except Exception as e:
+            print(f"   Note: Could not load Excel workbook ({e}), using BTP_FLOOD_DATA CSVs.")
+            wb = None
+    else:
+        print(f"\n📂 Excel file not found ({EXCEL_PATH}). Using BTP_FLOOD_DATA hydrograph CSVs directly.")
 
     all_records = []
 
@@ -469,8 +563,8 @@ def main():
             
             # Candidate paths for the flood map
             candidates = [
-                IMAGES_DIR / f"year{year_idx}" / f"plan{plan_idx}" / f"plan{plan_idx}.jpeg",
-                IMAGES_DIR / f"year{year_idx}" / f"plan{plan_idx}.jpeg",
+                FLOOD_DATA_DIR / f"year{year_idx}" / f"plan{plan_idx}" / f"plan{plan_idx}.jpeg",
+                FLOOD_DATA_DIR / f"year{year_idx}" / f"plan{plan_idx}.jpeg",
                 PROJECT_ROOT / "BTP_FLOOD_DATA" / f"year{year_idx}" / f"plan{plan_idx}" / f"plan{plan_idx}.jpeg",
                 PROJECT_ROOT / "images" / f"year{year_idx}" / f"plan{plan_idx}.jpeg",
             ]
@@ -487,7 +581,15 @@ def main():
             image_rel = str(image_abs.relative_to(PROJECT_ROOT)).replace("\\", "/")
 
             # --- Extract hydrograph features ---
-            hydro = extract_hydrograph_features(wb, year_idx, plan_idx)
+            csv_path = FLOOD_DATA_DIR / f"year{year_idx}" / f"plan{plan_idx}" / f"plan{plan_idx}.csv"
+            if csv_path.exists():
+                hydro = extract_hydrograph_from_csv(csv_path, year_idx, plan_idx)
+            elif wb is not None:
+                hydro = extract_hydrograph_features(wb, year_idx, plan_idx)
+            else:
+                print(f"  ⚠ MISSING hydrograph data: year {year_idx}, plan {plan_idx}")
+                continue
+
             if "error" in hydro:
                 print(f"  ⚠ {hydro['error']}")
                 continue

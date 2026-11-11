@@ -367,6 +367,7 @@ if __name__ == "__main__":
     parser.add_argument("--vocab_path", type=str, default=str(DATA_DIR / "vocab.json"), help="Vocab path")
     parser.add_argument("--output_report", type=str, default=str(LOGS_DIR / "evaluation_report.md"), help="Report output path")
     parser.add_argument("--device", type=str, default="cuda" if torch.cuda.is_available() else "cpu", help="Device")
+    parser.add_argument("--test_years", type=int, nargs="+", default=[10], help="Test years to evaluate (default: [10])")
     parser.add_argument("--max_samples", type=int, default=None, help="Max test samples to evaluate (default: all)")
     parser.add_argument("--max_new_tokens", type=int, default=140, help="Max new tokens to generate")
     args = parser.parse_args()
@@ -377,6 +378,7 @@ if __name__ == "__main__":
         vocab_path=Path(args.vocab_path),
         device_name=args.device,
         output_report_path=Path(args.output_report),
+        test_years=args.test_years,
         max_samples=args.max_samples,
         max_new_tokens=args.max_new_tokens,
     )

@@ -437,12 +437,12 @@ def prepare_flood_dataset():
     print(f"Saved vocabulary to: {vocab_path}")
     
     # 3. Compute Train-Split Normalization Statistics for Hydrographs
-    # Standardize based on Years 1 to 8 (Issue 5 & 7)
-    train_q_samples = [s["raw_discharge"] for s in parsed_samples if s["year"] <= 8]
+    # Standardize based on Years 1 to 8 (Prevents leakage from Val Year 9 and Test Year 10)
+    train_q_samples = [s["raw_discharge"] for s in parsed_samples if s["year"] in [1, 2, 3, 4, 5, 6, 7, 8]]
     all_train_q = [val for seq in train_q_samples for val in seq]
     q_mean = float(np.mean(all_train_q))
     q_std = float(np.std(all_train_q))
-    print(f"Hydrograph Training Norm: Mean = {q_mean:.2f} cumec, Std = {q_std:.2f} cumec")
+    print(f"Hydrograph Training Norm (Years 1-8): Mean = {q_mean:.2f} cumec, Std = {q_std:.2f} cumec")
     
     # 4. Process Images & Resample Hydrographs
     processed_records = []
