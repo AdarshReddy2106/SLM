@@ -84,10 +84,18 @@ if [ $? -ne 0 ]; then
     exit 1
 fi
 
+# 4a-2. Verify flood maps directory
+N_PLANS=$(ls -d BTP_FLOOD_DATA/year*/plan*/ 2>/dev/null | wc -l)
+echo "Found $N_PLANS plan folders in BTP_FLOOD_DATA"
+if [ "$N_PLANS" -lt 500 ]; then
+    echo "Error: Expected at least 500 plans in BTP_FLOOD_DATA, but found $N_PLANS"
+    exit 1
+fi
+
 # 4b. Manifest — (re)build if missing OR if it does not cover every
 #     BTP_FLOOD_DATA/yearX/planY folder (e.g. a stale 100-sample manifest
 #     left over from before the extra plan11+ samples were added).
-if [ ! -f "data/manifest.csv" ] && [ -f "manifest.csv" ]; then
+if [ -f "manifest.csv" ]; then
     cp manifest.csv data/manifest.csv
 fi
 N_PLANS=$(ls -d BTP_FLOOD_DATA/year*/plan*/ 2>/dev/null | wc -l)

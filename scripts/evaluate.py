@@ -382,15 +382,17 @@ def run_evaluation(
 
             f.write("\n## Sample Predictions & Fallbacks\n\n")
             for sc in scenarios:
-                f.write(f"### Scenario: {sc}\n")
-                sample_p = all_predictions[sc][0]
-                f.write(f"- **Sample ID**: `{sample_p['sample_id']}`\n")
-                f.write(f"- **Ground Truth**: `{sample_p['ground_truth']}`\n")
-                f.write(f"- **Predicted Facts**: `{sample_p['predicted_facts']}`\n")
-                f.write(f"- **Confidence**: `{sample_p['mean_confidence']:.3f}`\n")
-                if sample_p['fallback_response']:
-                    f.write(f"- **Fallback Triggered**: `{sample_p['fallback_response']}`\n")
-                f.write(f"- **Generated**: {sample_p['generated_text']}\n\n")
+                f.write(f"### Scenario: {sc}\n\n")
+                n_show = min(3, len(all_predictions[sc]))
+                for idx in range(n_show):
+                    sample_p = all_predictions[sc][idx]
+                    f.write(f"#### Sample {idx + 1}: `{sample_p['sample_id']}`\n")
+                    f.write(f"- **Ground Truth**: `{sample_p['ground_truth']}`\n")
+                    f.write(f"- **Predicted Facts**: `{sample_p['predicted_facts']}`\n")
+                    f.write(f"- **Confidence**: `{sample_p['mean_confidence']:.3f}`\n")
+                    if sample_p['fallback_response']:
+                        f.write(f"- **Fallback Triggered**: `{sample_p['fallback_response']}`\n")
+                    f.write(f"- **Generated**: {sample_p['generated_text']}\n\n")
         print(f"\nSaved evaluation report to: {output_report_path}")
 
     return all_metrics
