@@ -17,7 +17,7 @@ import time
 import json
 import argparse
 from pathlib import Path
-from typing import Dict, Tuple
+from typing import Dict, Tuple, Optional, List, Any
 
 import torch
 import torch.nn as nn
@@ -60,6 +60,8 @@ def evaluate_scenarios(
     device: torch.device,
     pad_id: int,
     eos_id: int,
+    note_start_id: Optional[int] = None,
+    user_text_weight: float = 1.5,
     eval_batch_size: int = 16,
 ) -> Dict[str, float]:
     """
@@ -77,7 +79,13 @@ def evaluate_scenarios(
             val_dataset,
             batch_size=eval_batch_size,
             shuffle=False,
-            collate_fn=lambda b: pad_multimodal_collate(b, pad_token_id=pad_id, eos_token_id=eos_id),
+            collate_fn=lambda b: pad_multimodal_collate(
+                b,
+                pad_token_id=pad_id,
+                eos_token_id=eos_id,
+                note_start_id=note_start_id,
+                user_text_weight=user_text_weight,
+            ),
         )
 
         total_loss = 0.0
@@ -89,6 +97,7 @@ def evaluate_scenarios(
             text_token_ids = batch["text_token_ids"].to(device)
             text_targets = batch["text_targets"].to(device)
             text_lengths = batch["text_lengths"].to(device)
+            loss_weights = batch["loss_weights"].to(device)
             image_tokens = batch["image_tokens"].to(device)
             image_densities = batch["image_densities"].to(device)
             hydro_series = batch["hydro_series"].to(device)
@@ -106,6 +115,7 @@ def evaluate_scenarios(
                 hydro_present=hydro_present,
                 text_targets=text_targets,
                 text_lengths=text_lengths,
+                loss_weights=loss_weights,
             )
             loss = out["loss"]
             if not torch.isnan(loss):
@@ -167,6 +177,7 @@ def train(args: argparse.Namespace):
         note_start_id=tokenizer.note_start_id,
         note_end_id=tokenizer.note_end_id,
         note_prob=args.note_prob,
+        user_text_weight=args.user_text_weight,
     )
     print(f"Train samples: {len(train_ds)}, Val samples: {len(val_ds)}, Test samples: {len(test_ds)}")
 
@@ -223,6 +234,7 @@ def train(args: argparse.Namespace):
             text_token_ids = batch["text_token_ids"].to(device)
             text_targets = batch["text_targets"].to(device)
             text_lengths = batch["text_lengths"].to(device)
+            loss_weights = batch["loss_weights"].to(device)
             image_tokens = batch["image_tokens"].to(device)
             image_densities = batch["image_densities"].to(device)
             hydro_series = batch["hydro_series"].to(device)
@@ -240,6 +252,7 @@ def train(args: argparse.Namespace):
                 hydro_present=hydro_present,
                 text_targets=text_targets,
                 text_lengths=text_lengths,
+                loss_weights=loss_weights,
             )
 
             # Combine losses with configurable confidence weight
@@ -289,6 +302,8 @@ def train(args: argparse.Namespace):
                 device=device,
                 pad_id=tokenizer.pad_id,
                 eos_id=tokenizer.eos_id,
+                note_start_id=tokenizer.note_start_id,
+                user_text_weight=args.user_text_weight,
             )
 
             mean_val_loss = (val_losses["both"] + val_losses["image_only"] + val_losses["hydro_only"]) / 3.0
@@ -372,6 +387,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--log_interval", type=int, default=10, help="Console log interval")
     parser.add_argument("--modality_dropout_prob", type=float, default=0.20, help="Probability of dropping each modality")
     parser.add_argument("--note_prob", type=float, default=0.5, help="Probability a training sample includes its user note as context")
+    parser.add_argument("--user_text_weight", type=float, default=1.5, help="Loss weight multiplier for user note tokens")
     parser.add_argument("--confidence_weight", type=float, default=0.1, help="Weight for confidence calibration loss")
     parser.add_argument("--seed", type=int, default=42, help="Random seed for reproducibility")
     parser.add_argument("--device", type=str, default="cuda" if torch.cuda.is_available() else "cpu", help="Device to use")

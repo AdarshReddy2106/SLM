@@ -91,12 +91,9 @@ if [ ! -f "data/manifest.csv" ]; then
     python -m scripts.build_manifest || { echo "Error: manifest build failed!"; exit 1; }
 fi
 
-# 4c. Per-plan user notes (model input context). Generate only if missing,
-#     so hand-edited notes are never overwritten.
-if [ ! -f "user_notes/year1/plan1.txt" ] || [ ! -f "user_notes/extra_corpus.txt" ]; then
-    echo "User notes not found. Generating user_notes/yearX/planY.txt ..."
-    python user_notes/generate_notes.py || { echo "Error: note generation failed!"; exit 1; }
-fi
+# 4c. Generate fresh 5-pattern user notes and synthetic tokenizer corpus
+echo "Generating consistent 5-pattern user_notes/yearX/planY.txt ..."
+python user_notes/generate_notes.py --overwrite || { echo "Error: note generation failed!"; exit 1; }
 echo "User notes present: $(ls user_notes/year*/plan*.txt 2>/dev/null | wc -l) files"
 
 # 4d. Build dataset: 64 description variants/sample + train BPE tokenizer
@@ -141,7 +138,7 @@ python -m scripts.train \
     --eval_interval 200 \
     --log_interval 20 \
     --modality_dropout_prob 0.20 \
-    --note_prob 0.5 \
+    --user_text_weight 1.5 \
     --seed 42 \
     --checkpoint_dir "models/checkpoints" \
     --log_dir "logs"
@@ -153,9 +150,7 @@ if [ $TRAIN_EXIT_CODE -ne 0 ]; then
 fi
 
 # ------------------------------------------------------------------------------
-# 6. Evaluation on held-out Year 10 across 4 scenarios:
-#    both | image_only | hydro_only   (no user note - headline fact accuracy)
-#    both_with_note                  (map + hydrograph + user note)
+# 6. Evaluation on held-out Year 10 across 3 scenarios (both, image_only, hydro_only)
 # ------------------------------------------------------------------------------
 echo "========================================================================"
 echo " Training Complete! Evaluating Best Model on Test Set..."
@@ -167,7 +162,7 @@ python -m scripts.evaluate \
     --vocab_path "data/vocab.json" \
     --output_report "logs/evaluation_report_${SLURM_JOB_ID}.md" \
     --test_years 10 \
-    --max_new_tokens 180
+    --max_new_tokens 250
 
 EVAL_EXIT_CODE=$?
 if [ $EVAL_EXIT_CODE -ne 0 ]; then

@@ -10,7 +10,7 @@ import json
 import csv
 import re
 from pathlib import Path
-from typing import Dict, List, Tuple, Any
+from typing import Dict, List, Tuple, Any, Optional
 
 import numpy as np
 try:
@@ -183,8 +183,7 @@ def _legacy_format_binned_description(sample: Dict[str, Any]) -> str:
         f"total flood runoff volume is {volume_tier} . "
         f"the flood wave exhibits a {flashiness} rising limb with {lag_tier} lag time . "
         f"inundation extent across the basin is {area_bin} . "
-        f"the dominant water depth across flooded zones is {dominant_desc} . "
-        f"{hazard_clause}"
+        f"the dominant water depth across flooded zones is {dominant_desc} ."
     )
     return text
 
@@ -424,12 +423,25 @@ def prepare_flood_dataset():
             "image_rel_path": row["image_path"],
             "raw_description": row["description"],
         }
-        variants = format_description_variants(
+        # 1b. Load user note for this specific plan
+        note_p = USER_NOTES_DIR / f"year{sample['year']}" / f"plan{sample['plan']}.txt"
+        user_note = note_p.read_text(encoding="utf-8").strip() if note_p.exists() else ""
+        sample["user_note"] = user_note
+
+        # Generate script-based description variants for the 7 checkable facts
+        script_variants = format_description_variants(
             sample, n=N_TEXT_VARIANTS, seed=sample["year"] * 1000 + sample["plan"]
         )
-        sample["binned_description"] = variants[0]
-        sample["description_variants"] = variants
-        all_binned_descriptions.extend(variants)
+
+        # Ground Truth Text: Script-generated 7 facts come FIRST, followed by delimiter and user note
+        if user_note:
+            combined_variants = [f"{v} <|note_start|> {user_note}" for v in script_variants]
+        else:
+            combined_variants = script_variants
+
+        sample["binned_description"] = combined_variants[0]
+        sample["description_variants"] = combined_variants
+        all_binned_descriptions.extend(combined_variants)
         parsed_samples.append(sample)
 
     # Save enriched manifest columns if computed
@@ -444,17 +456,11 @@ def prepare_flood_dataset():
         print(f"Enriched and saved directional columns to {MANIFEST_CSV}")
         
     # 2. Build Closed Vocabulary
-    # 2a. Load per-plan user notes (model INPUT context): user_notes/yearX/planY.txt
-    notes_found = 0
-    for s in parsed_samples:
-        p = USER_NOTES_DIR / f"year{s['year']}" / f"plan{s['plan']}.txt"
-        s["user_note"] = p.read_text(encoding="utf-8").strip() if p.exists() else ""
-        notes_found += bool(s["user_note"])
-    print(f"User notes found: {notes_found}/{len(parsed_samples)} (from {USER_NOTES_DIR})")
+    notes_found = sum(bool(s.get("user_note")) for s in parsed_samples)
+    print(f"User notes combined: {notes_found}/{len(parsed_samples)} (from {USER_NOTES_DIR})")
 
     # 2b. Train the from-scratch byte-level BPE tokenizer.
-    # Corpus: fact paraphrases + training-year notes (years 1-8 only, no held-out
-    # leakage) + synthetic note corpus generated from random statistics.
+    # Corpus: 7-fact templates + combined descriptions (7 facts + user notes) + extra notes
     corpus = list(template_vocabulary_text()) + all_binned_descriptions
     corpus += [s["user_note"] for s in parsed_samples if s["year"] <= 8 and s["user_note"]]
     extra = USER_NOTES_DIR / "extra_corpus.txt"
@@ -552,15 +558,11 @@ def prepare_flood_dataset():
                 "dominant_class": sample["img_dominant_class"],
                 "severity": sample["severity_label"],
                 "peak_q_bin": get_bin(sample["hydro_peak_discharge_cumec"], PEAK_Q_BINS),
-                "area_bin": get_bin(sample["img_flooded_pct"], FLOODED_PCT_BINS),
                 "volume_tier": get_bin(sample["hydro_total_volume_cumec_hr"], VOLUME_BINS),
                 "rising_limb_bin": get_bin(sample["hydro_rising_limb_rate"], RISING_LIMB_BINS),
                 "lag_time_bin": get_bin(sample["hydro_time_to_peak_hours"], LAG_TIME_BINS),
-                "class5_tier": get_bin(sample["img_class5_pct"], CLASS5_COVERAGE_BINS),
-                "class4_tier": get_bin(sample["img_class4_pct"], CLASS4_COVERAGE_BINS),
-                "spatial_direction": f"{sample['row_dir']} {sample['col_dir']}",
-                "row_dir": sample["row_dir"],
-                "col_dir": sample["col_dir"],
+                "area_bin": get_bin(sample["img_flooded_pct"], FLOODED_PCT_BINS),
+                "dominant_depth": sample["img_dominant_class"],
             }
         })
         

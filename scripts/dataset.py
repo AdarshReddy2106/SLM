@@ -148,21 +148,8 @@ class FloodMultimodalDataset(Dataset):
         if self.split == "train" and self.fixed_mode is None and variants:
             text_ids = variants[self.rng.randint(len(variants))]
 
-        # Optional user-note context, prepended to the text stream (no loss on it)
-        n_context = 0
-        note_ids = item.get("note_ids")
-        if (note_ids is not None and len(note_ids) > 0 and self.note_start_id is not None):
-            if self.split == "train" and self.fixed_mode is None:
-                include = self.rng.random() < self.note_prob
-            else:
-                include = self.use_notes
-            if include:
-                context = build_note_context(note_ids, self.note_start_id, self.note_end_id)
-                text_ids = torch.cat([context, text_ids])
-                n_context = len(context)
-
         return {
-            "n_context": n_context,
+            "n_context": 0,
             "image_tokens": item["image_tokens"],
             "image_densities": item["image_densities"],
             "hydro_series": item["hydro_series"],
@@ -185,6 +172,8 @@ def pad_multimodal_collate(
     batch: List[Dict[str, Any]],
     pad_token_id: int = 0,
     eos_token_id: int = 2,
+    note_start_id: Optional[int] = None,
+    user_text_weight: float = 1.5,
 ) -> Dict[str, Any]:
     """
     Pads text token sequences and aligns autoregressive targets for cross-entropy.
@@ -193,6 +182,10 @@ def pad_multimodal_collate(
       For input text tokens [w_0, w_1, ..., w_{L-1}],
       target is [w_0, w_1, ..., w_{L-1}, eos_token_id],
       padded with -100 (ignored by F.cross_entropy).
+
+    Loss weights:
+      - 1.0 for the 7 factual statements before <|note_start|>
+      - user_text_weight (e.g. 1.5) for <|note_start|> and the generalized user notes through EOS
     """
     B = len(batch)
     text_lens = [len(x["text_token_ids"]) for x in batch]
@@ -200,24 +193,44 @@ def pad_multimodal_collate(
 
     text_token_ids = torch.full((B, max_len), pad_token_id, dtype=torch.long)
     text_targets = torch.full((B, max_len + 1), -100, dtype=torch.long)
+    loss_weights = torch.zeros((B, max_len + 1), dtype=torch.float32)
 
     for i, item in enumerate(batch):
         t_ids = item["text_token_ids"]
         L = len(t_ids)
         if L > 0:
-            text_token_ids[i, :L] = t_ids
-            text_targets[i, :L] = t_ids
+            if isinstance(t_ids, torch.Tensor):
+                text_token_ids[i, :L] = t_ids
+                text_targets[i, :L] = t_ids
+            else:
+                text_token_ids[i, :L] = torch.tensor(t_ids, dtype=torch.long)
+                text_targets[i, :L] = torch.tensor(t_ids, dtype=torch.long)
             text_targets[i, L] = eos_token_id
-            # Note context is input only: no loss on predicting note tokens
-            n_ctx = int(item.get("n_context", 0))
-            if n_ctx > 0:
-                text_targets[i, :n_ctx] = -100
+
+            # Base weight 1.0 for facts
+            loss_weights[i, :L + 1] = 1.0
+
+            # Assign user_text_weight (e.g. 1.5) to user text tokens
+            if note_start_id is not None:
+                start_idx = None
+                if isinstance(t_ids, torch.Tensor):
+                    note_idx = (t_ids == note_start_id).nonzero(as_tuple=True)[0]
+                    if len(note_idx) > 0:
+                        start_idx = note_idx[0].item()
+                elif isinstance(t_ids, (list, tuple)):
+                    if note_start_id in t_ids:
+                        start_idx = t_ids.index(note_start_id)
+
+                if start_idx is not None:
+                    loss_weights[i, start_idx:L + 1] = user_text_weight
         else:
             text_targets[i, 0] = eos_token_id
+            loss_weights[i, 0] = 1.0
 
     return {
         "text_token_ids": text_token_ids,
         "text_targets": text_targets,
+        "loss_weights": loss_weights,
         "text_lengths": torch.tensor(text_lens, dtype=torch.long),
         "image_tokens": torch.stack([x["image_tokens"] for x in batch]),
         "image_densities": torch.stack([x["image_densities"] for x in batch]),
@@ -250,6 +263,7 @@ def create_data_loaders(
     note_start_id: Optional[int] = None,
     note_end_id: Optional[int] = None,
     note_prob: float = 0.5,
+    user_text_weight: float = 1.5,
 ) -> Tuple[
     DataLoader, DataLoader, DataLoader,
     FloodMultimodalDataset, FloodMultimodalDataset, FloodMultimodalDataset
@@ -307,7 +321,11 @@ def create_data_loaders(
     )
 
     collate_fn = lambda b: pad_multimodal_collate(
-        b, pad_token_id=pad_token_id, eos_token_id=eos_token_id
+        b,
+        pad_token_id=pad_token_id,
+        eos_token_id=eos_token_id,
+        note_start_id=note_start_id,
+        user_text_weight=user_text_weight,
     )
 
     train_loader = DataLoader(

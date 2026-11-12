@@ -59,9 +59,10 @@ def compute_metrics(predictions: List[Dict[str, Any]]) -> Dict[str, float]:
     sev_correct = 0
     q_correct = 0
     area_correct = 0
-    c5_correct = 0
-    c4_correct = 0
-    dir_correct = 0
+    vol_correct = 0
+    rise_correct = 0
+    lag_correct = 0
+    depth_correct = 0
 
     # Confusion matrix for severity
     sev_indices = {s: i for i, s in enumerate(SEVERITY_LEVELS)}
@@ -80,30 +81,35 @@ def compute_metrics(predictions: List[Dict[str, Any]]) -> Dict[str, float]:
         if p.get("low_confidence", False):
             low_conf_count += 1
 
-        # Severity accuracy
-        if pred["severity"] == gt["severity"]:
+        # 7 Checkable factual slots
+        if pred.get("severity") == gt.get("severity"):
             sev_correct += 1
-        if gt["severity"] in sev_indices:
+        if gt.get("severity") in sev_indices:
             gi = sev_indices[gt["severity"]]
-            pi = sev_indices.get(pred["severity"], -1)
+            pi = sev_indices.get(pred.get("severity"), -1)
             if pi >= 0:
                 confusion[gi, pi] += 1
 
-        # Peak Q Bin accuracy
         if pred.get("peak_q_bin") == gt.get("peak_q_bin"):
             q_correct += 1
 
-        # Area Bin accuracy
         if pred.get("area_bin") == gt.get("area_bin"):
             area_correct += 1
 
-        # Structural Coverage Tiers & Spatial Direction
-        if pred.get("class5_tier") == gt.get("class5_tier"):
-            c5_correct += 1
-        if pred.get("class4_tier") == gt.get("class4_tier"):
-            c4_correct += 1
-        if pred.get("spatial_direction") == gt.get("spatial_direction"):
-            dir_correct += 1
+        if pred.get("volume_tier") == gt.get("volume_tier"):
+            vol_correct += 1
+
+        if pred.get("rising_limb_bin") == gt.get("rising_limb_bin"):
+            rise_correct += 1
+
+        if pred.get("lag_time_bin") == gt.get("lag_time_bin"):
+            lag_correct += 1
+
+        depth_map = {"class1": "shallow", "class2": "moderate", "class3": "deep", "class4": "very deep", "class5": "extreme", "none": "negligible"}
+        gt_d = depth_map.get(gt.get("dominant_depth"), gt.get("dominant_depth"))
+        pred_d = depth_map.get(pred.get("dominant_depth"), pred.get("dominant_depth"))
+        if pred_d == gt_d and pred_d is not None:
+            depth_correct += 1
 
     # Macro F1 for severity
     f1_list = []
@@ -123,9 +129,10 @@ def compute_metrics(predictions: List[Dict[str, Any]]) -> Dict[str, float]:
         "severity_macro_f1": macro_f1,
         "peak_q_bin_accuracy": float(q_correct / total),
         "area_bin_accuracy": float(area_correct / total),
-        "class5_tier_accuracy": float(c5_correct / total),
-        "class4_tier_accuracy": float(c4_correct / total),
-        "spatial_direction_accuracy": float(dir_correct / total),
+        "volume_tier_accuracy": float(vol_correct / total),
+        "rising_limb_accuracy": float(rise_correct / total),
+        "lag_time_accuracy": float(lag_correct / total),
+        "dominant_depth_accuracy": float(depth_correct / total),
         "mean_confidence": float(np.mean(confidences)) if confidences else 0.0,
         "low_confidence_rate": float(low_conf_count / total),
     }
@@ -168,31 +175,19 @@ class HydrologyEvaluator:
         predictions: List[Dict[str, Any]] = []
 
         for item in records:
-            # Optional user-note context ("both_with_note" scenario)
-            prompt_ids = None
-            if scenario == "both_with_note":
-                scenario_inputs = "both"
-                note_ids = item.get("note_ids")
-                if (note_ids is not None and len(note_ids) > 0
-                        and self.tokenizer.note_start_id is not None):
-                    prompt_ids = build_note_context(
-                        note_ids, self.tokenizer.note_start_id, self.tokenizer.note_end_id
-                    ).tolist()
-            else:
-                scenario_inputs = scenario
-
             # Prepare inputs according to scenario
-            if scenario_inputs == "both":
+            prompt_ids = None
+            if scenario == "both":
                 img_tokens = item["image_tokens"].unsqueeze(0).to(self.device)
                 img_dens = item["image_densities"].unsqueeze(0).to(self.device)
                 hyd_series = item["hydro_series"].unsqueeze(0).to(self.device)
                 hyd_summ = item["hydro_summary"].unsqueeze(0).to(self.device)
-            elif scenario_inputs == "image_only":
+            elif scenario == "image_only":
                 img_tokens = item["image_tokens"].unsqueeze(0).to(self.device)
                 img_dens = item["image_densities"].unsqueeze(0).to(self.device)
                 hyd_series = None
                 hyd_summ = None
-            elif scenario_inputs == "hydro_only":
+            elif scenario == "hydro_only":
                 img_tokens = None
                 img_dens = None
                 hyd_series = item["hydro_series"].unsqueeze(0).to(self.device)
@@ -212,7 +207,8 @@ class HydrologyEvaluator:
             )
 
             gen_text = self.tokenizer.decode(gen["token_ids"])
-            pred_facts = FactExtractor.extract_facts(gen_text)
+            facts_text = gen_text.split("<|note_start|>")[0] if "<|note_start|>" in gen_text else gen_text
+            pred_facts = FactExtractor.extract_facts(facts_text)
             mean_conf = gen["mean_confidence"]
             is_low_conf = mean_conf < self.confidence_threshold
 
@@ -301,9 +297,7 @@ def run_evaluation(
     all_metrics: Dict[str, Dict[str, float]] = {}
     all_predictions: Dict[str, List[Dict[str, Any]]] = {}
 
-    # Headline scenarios use NO user note (facts must come from map/hydrograph);
-    # "both_with_note" additionally feeds the plan's user note as context.
-    scenarios = ["both", "image_only", "hydro_only", "both_with_note"]
+    scenarios = ["both", "image_only", "hydro_only"]
     sample_info = f"first {max_samples}" if max_samples else f"all {len(test_ds)}"
     print("=" * 88)
     print(f"  DOWNSTREAM FACTUAL EVALUATION (Held-out Years: {test_years}, Samples: {sample_info})")
@@ -316,25 +310,32 @@ def run_evaluation(
         all_metrics[sc] = metrics
         all_predictions[sc] = preds
 
-    # Print summary table
-    print(f"{'Scenario':<12s} | {'Sev Acc':<8s} | {'Fact Acc':<9s} | {'Halluc':<8s} | {'PeakQ Acc':<10s} | {'Area Acc':<9s} | {'Mean Conf':<9s} | {'Low Conf %':<10s}")
-    print("-" * 88)
+    # Print comprehensive 7-slot summary table
+    print(f"{'Scenario':<12s} | {'Sev':<6s} | {'PeakQ':<6s} | {'Area':<6s} | {'Depth':<6s} | {'Vol':<6s} | {'Rise':<6s} | {'Lag':<6s} | {'FactAcc':<8s} | {'Halluc':<8s} | {'Conf':<6s}")
+    print("-" * 105)
     for sc in scenarios:
         m = all_metrics[sc]
         print(
             f"{sc:<12s} | "
-            f"{m.get('severity_accuracy', 0.0):.1%}   | "
+            f"{m.get('severity_accuracy', 0.0):.1%}  | "
+            f"{m.get('peak_q_bin_accuracy', 0.0):.1%}  | "
+            f"{m.get('area_bin_accuracy', 0.0):.1%}  | "
+            f"{m.get('dominant_depth_accuracy', 0.0):.1%}  | "
+            f"{m.get('volume_tier_accuracy', 0.0):.1%}  | "
+            f"{m.get('rising_limb_accuracy', 0.0):.1%}  | "
+            f"{m.get('lag_time_accuracy', 0.0):.1%}  | "
             f"{m.get('fact_accuracy', 0.0):.1%}    | "
             f"{m.get('hallucination_rate', 0.0):.1%}   | "
-            f"{m.get('peak_q_bin_accuracy', 0.0):.1%}     | "
-            f"{m.get('area_bin_accuracy', 0.0):.1%}    | "
-            f"{m.get('mean_confidence', 0.0):.3f}     | "
-            f"{m.get('low_confidence_rate', 0.0):.1%}"
+            f"{m.get('mean_confidence', 0.0):.3f}"
         )
-    print("=" * 88)
+    print("=" * 105)
 
-    # Detailed fact report for the full multimodal configuration
-    print("\n" + evaluator.fact_evaluator.format_report(all_metrics["both"]["fact_report"]))
+    # Detailed fact report for each scenario
+    for sc in scenarios:
+        print(f"\n{'=' * 75}")
+        print(f"  DETAILED FACT REPORT — SCENARIO: {sc.upper()}")
+        print(f"{'=' * 75}")
+        print(evaluator.fact_evaluator.format_report(all_metrics[sc]["fact_report"]))
 
     # Graceful degradation insights
     both_m = all_metrics["both"]
@@ -351,15 +352,34 @@ def run_evaluation(
         output_report_path.parent.mkdir(parents=True, exist_ok=True)
         with open(output_report_path, "w", encoding="utf-8") as f:
             f.write("# Multimodal Flood SLM - Downstream Evaluation Report\n\n")
-            f.write("| Scenario | Severity Acc | Fact Acc | Hallucination Rate | Peak Q Bin Acc | Area Bin Acc | Mean Confidence | Low-Confidence Rate |\n")
-            f.write("|---|---|---|---|---|---|---|---|\n")
+            f.write("### 1. Overall Performance Across Scenarios\n\n")
+            f.write("| Scenario | Fact Acc | Hallucination Rate | Mean Confidence | Low-Confidence Rate |\n")
+            f.write("|---|---|---|---|---|\n")
             for sc in scenarios:
                 m = all_metrics[sc]
                 f.write(
-                    f"| **{sc}** | {m.get('severity_accuracy', 0.0):.1%} | {m.get('fact_accuracy', 0.0):.1%} | "
-                    f"{m.get('hallucination_rate', 0.0):.1%} | {m.get('peak_q_bin_accuracy', 0.0):.1%} | "
-                    f"{m.get('area_bin_accuracy', 0.0):.1%} | {m.get('mean_confidence', 0.0):.3f} | {m.get('low_confidence_rate', 0.0):.1%} |\n"
+                    f"| **{sc}** | {m.get('fact_accuracy', 0.0):.1%} | {m.get('hallucination_rate', 0.0):.1%} | "
+                    f"{m.get('mean_confidence', 0.0):.3f} | {m.get('low_confidence_rate', 0.0):.1%} |\n"
                 )
+
+            f.write("\n### 2. Per-Slot Accuracy Breakdown Across All 7 Checkable Slots\n\n")
+            f.write("| Factual Slot | both | image_only | hydro_only |\n")
+            f.write("|---|---|---|---|\n")
+            slot_keys = [
+                ("severity", "severity_accuracy"),
+                ("peak_q_bin", "peak_q_bin_accuracy"),
+                ("area_bin", "area_bin_accuracy"),
+                ("dominant_depth", "dominant_depth_accuracy"),
+                ("volume_tier", "volume_tier_accuracy"),
+                ("rising_limb_bin", "rising_limb_accuracy"),
+                ("lag_time_bin", "lag_time_accuracy"),
+            ]
+            for slot_label, metric_key in slot_keys:
+                b_val = all_metrics["both"].get(metric_key, 0.0)
+                img_val = all_metrics["image_only"].get(metric_key, 0.0)
+                hyd_val = all_metrics["hydro_only"].get(metric_key, 0.0)
+                f.write(f"| **{slot_label}** | {b_val:.1%} | {img_val:.1%} | {hyd_val:.1%} |\n")
+
             f.write("\n## Sample Predictions & Fallbacks\n\n")
             for sc in scenarios:
                 f.write(f"### Scenario: {sc}\n")
@@ -385,7 +405,7 @@ if __name__ == "__main__":
     parser.add_argument("--device", type=str, default="cuda" if torch.cuda.is_available() else "cpu", help="Device")
     parser.add_argument("--test_years", type=int, nargs="+", default=[10], help="Test years to evaluate (default: [10])")
     parser.add_argument("--max_samples", type=int, default=None, help="Max test samples to evaluate (default: all)")
-    parser.add_argument("--max_new_tokens", type=int, default=140, help="Max new tokens to generate")
+    parser.add_argument("--max_new_tokens", type=int, default=250, help="Max new tokens to generate")
     args = parser.parse_args()
 
     run_evaluation(

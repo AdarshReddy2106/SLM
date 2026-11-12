@@ -26,7 +26,6 @@ from typing import Dict, List, Optional, Tuple
 
 from scripts.config import (
     PEAK_Q_BINS, FLOODED_PCT_BINS, VOLUME_BINS, RISING_LIMB_BINS, LAG_TIME_BINS,
-    CLASS5_COVERAGE_BINS, CLASS4_COVERAGE_BINS, ROW_DIRECTIONS, COL_DIRECTIONS,
     SEVERITY_LEVELS,
 )
 
@@ -56,17 +55,13 @@ SLOT_VALUES: Dict[str, List[str]] = {
     "lag": [b[2] for b in LAG_TIME_BINS],
     "area": [b[2] for b in FLOODED_PCT_BINS],
     "depth": list(DEPTH_PHRASES.values()),
-    "c5": [b[2] for b in CLASS5_COVERAGE_BINS],
-    "c4": [b[2] for b in CLASS4_COVERAGE_BINS],
-    "row": list(ROW_DIRECTIONS),
-    "col": list(COL_DIRECTIONS),
 }
 
-# Template placeholder -> fact_evaluator slot name
+# Template placeholder -> fact_evaluator slot name (7 checkable slots)
 SLOT_TO_FACT = {
     "sev": "severity", "q": "peak_q_bin", "vol": "volume_tier",
     "rise": "rising_limb_bin", "lag": "lag_time_bin", "area": "area_bin",
-    "depth": "dominant_depth", "c5": "class5_tier", "c4": "class4_tier",
+    "depth": "dominant_depth",
 }
 
 C5_RANGE = "( >= 3 . 0 m )"
@@ -132,58 +127,18 @@ DEPTH_T = [
     "{depth} water dominates the flooded area .",
 ]
 
-# Hazard / location clauses. Each group lists (template_parts, implied_facts).
-# template_parts is a list of sentences (shuffled together with the rest).
-HAZARD_C5_T: List[List[str]] = [
-    [f"{{c5}} class five extreme depths {C5_RANGE} and {{c4}} class four very deep zones "
-     f"{C4_RANGE} are concentrated in the {{row}} {{col}} sector ."],
-    [f"the deepest water lies in the {{row}} {{col}} sector with {{c5}} class five extreme depths "
-     f"{C5_RANGE} and {{c4}} class four very deep zones {C4_RANGE} ."],
-    [f"{{c5}} class five extreme depths {C5_RANGE} are observed .",
-     f"{{c4}} class four very deep zones {C4_RANGE} are also present .",
-     "these deep zones are concentrated in the {row} {col} sector ."],
-]
-HAZARD_C4_T: List[List[str]] = [
-    [f"{{c4}} class four very deep zones {C4_RANGE} are concentrated in the {{row}} {{col}} sector ."],
-    [f"the {{row}} {{col}} sector contains {{c4}} class four very deep zones {C4_RANGE} ."],
-    [f"very deep water is mainly located in the {{row}} {{col}} sector where {{c4}} class four zones "
-     f"{C4_RANGE} occur ."],
-]
-HAZARD_MID_T: List[List[str]] = [
-    ["moderate to deep inundation is concentrated in the {row} {col} sector ."],
-    ["the {row} {col} sector holds most of the moderate to deep water ."],
-    ["deeper flooding is mostly found in the {row} {col} sector ."],
-]
-HAZARD_SHALLOW_T: List[List[str]] = [
-    ["shallow inundation ( 0 . 1 – 0 . 5 m ) is concentrated in the {row} {col} sector ."],
-    ["most of the shallow water lies in the {row} {col} sector ."],
-    ["flooding is mostly shallow and located in the {row} {col} sector ."],
-]
-# Facts implied (not stated) by each hazard branch — used during extraction.
-HAZARD_IMPLIED = {
-    "c5": {},
-    "c4": {"class5_tier": "negligible"},
-    "mid": {"class5_tier": "negligible", "class4_tier": "minimal"},
-    "shallow": {"class5_tier": "negligible", "class4_tier": "minimal"},
-}
-HAZARD_GROUPS = {
-    "c5": HAZARD_C5_T, "c4": HAZARD_C4_T, "mid": HAZARD_MID_T, "shallow": HAZARD_SHALLOW_T,
-}
-
 CONNECTORS = ["and", "while"]
 
 
 # ------------------------------------------------------------------------------
-# 3. GENERATION
+# 3. GENERATION (7 Checkable Slots Only)
 # ------------------------------------------------------------------------------
 def _article(word: str) -> str:
     return "an" if word[:1] in "aeiou" else "a"
 
 
 def build_slot_values(sample: Dict, get_bin) -> Tuple[Dict[str, str], str]:
-    """Compute slot fillers + hazard branch for a parsed sample dict."""
-    c5_pct = sample.get("img_class5_pct", 0.0)
-    c4_pct = sample.get("img_class4_pct", 0.0)
+    """Compute slot fillers for the 7 checkable hydrological facts."""
     dominant = sample["img_dominant_class"]
     sev = sample["severity_label"]
     values = {
@@ -195,46 +150,32 @@ def build_slot_values(sample: Dict, get_bin) -> Tuple[Dict[str, str], str]:
         "lag": get_bin(sample["hydro_time_to_peak_hours"], LAG_TIME_BINS),
         "area": get_bin(sample["img_flooded_pct"], FLOODED_PCT_BINS),
         "depth": DEPTH_PHRASES.get(dominant, dominant),
-        "c5": get_bin(c5_pct, CLASS5_COVERAGE_BINS),
-        "c4": get_bin(c4_pct, CLASS4_COVERAGE_BINS),
-        "row": sample.get("row_dir", "central"),
-        "col": sample.get("col_dir", "midstream"),
     }
-    if c5_pct >= 0.5:
-        branch = "c5"
-    elif c4_pct >= 2.0:
-        branch = "c4"
-    elif dominant in ("class2", "class3"):
-        branch = "mid"
-    else:
-        branch = "shallow"
-    return values, branch
+    return values, ""
 
 
-def generate_description(values: Dict[str, str], branch: str,
+def generate_description(values: Dict[str, str], branch: str = "",
                          rng: Optional[random.Random] = None,
                          canonical: bool = False) -> str:
     """
-    Produce one description. canonical=True reproduces the original fixed
-    template (first phrasing of each group, original order, no merging).
+    Produce one description with the 7 checkable facts.
+    canonical=True reproduces the original fixed template.
     """
     pick = (lambda xs: xs[0]) if canonical else (lambda xs: rng.choice(xs))
 
     sev = pick(SEVERITY_T)
     hydro = [pick(PEAK_Q_T), pick(VOLUME_T)]
-    if canonical or rng.random() < 0.5:
+    if canonical or (rng and rng.random() < 0.5):
         hydro.append(pick(RISE_LAG_COMBINED_T))
     else:
         hydro += [pick(RISE_T), pick(LAG_T)]
-    spatial = [pick(AREA_T), pick(DEPTH_T)] + list(pick(HAZARD_GROUPS[branch]))
+    spatial = [pick(AREA_T), pick(DEPTH_T)]
 
     if canonical:
         sentences = [sev] + hydro + spatial
     else:
-        # Shuffle within groups (hazard sentences stay last & ordered), then order groups
-        head, haz = spatial[:2], spatial[2:]
-        rng.shuffle(head)
-        spatial = head + haz
+        # Shuffle within groups, then order groups
+        rng.shuffle(spatial)
         rng.shuffle(hydro)
         r = rng.random()
         if r < 0.45:
@@ -275,14 +216,11 @@ def generate_variants(values: Dict[str, str], branch: str, n: int, seed: int) ->
 # 4. VOCABULARY ENUMERATION (data-independent)
 # ------------------------------------------------------------------------------
 def _all_templates() -> List[Tuple[str, Dict[str, str]]]:
-    """Every sentence template with the facts it implies."""
+    """Every sentence template for the 7 checkable factual slots."""
     out: List[Tuple[str, Dict[str, str]]] = []
     for group in (SEVERITY_T, PEAK_Q_T, VOLUME_T, RISE_LAG_COMBINED_T, RISE_T, LAG_T,
                   AREA_T, DEPTH_T):
         out += [(t, {}) for t in group]
-    for branch, variants in HAZARD_GROUPS.items():
-        for parts in variants:
-            out += [(p, HAZARD_IMPLIED[branch]) for p in parts]
     return out
 
 
@@ -328,38 +266,24 @@ def _norm(v: str) -> str:
 
 def extract_facts_from_templates(text: str) -> Dict[str, Optional[str]]:
     """
-    Parse facts by matching every known phrasing. Explicit statements win over
-    branch-implied values; earliest match in the text wins between duplicates.
+    Parse facts by matching every known phrasing for the 7 checkable slots.
     """
     found: Dict[str, Tuple[int, str]] = {}
-    implied: Dict[str, str] = {}
-    row = col = None
-    row_pos = None
-    for pat, imp in _COMPILED:
+    for pat, _ in _COMPILED:
         for m in pat.finditer(text):
             for name, val in m.groupdict().items():
                 if val is None:
                     continue
                 val = _norm(val)
-                if name in ("row", "col"):
-                    if row_pos is None or m.start() < row_pos:
-                        row_pos = m.start()
-                        row = _norm(m.group("row"))
-                        col = _norm(m.group("col"))
+                if name not in SLOT_TO_FACT:
                     continue
                 fact = SLOT_TO_FACT[name]
                 if name == "depth":
                     val = DEPTH_PHRASE_TO_NAME.get(val, val)
                 if fact not in found or m.start() < found[fact][0]:
                     found[fact] = (m.start(), val)
-            for k, v in imp.items():
-                implied.setdefault(k, v)
 
     facts: Dict[str, Optional[str]] = {f: None for f in SLOT_TO_FACT.values()}
-    facts["spatial_direction"] = f"{row} {col}" if row else None
     for fact, (_, val) in found.items():
         facts[fact] = val
-    for k, v in implied.items():
-        if facts.get(k) is None:
-            facts[k] = v
     return facts

@@ -234,7 +234,6 @@ class FloodSLM(nn.Module):
         banned = [special_token_ids[k] for k in (
             "pad", "bos", "image_start", "image_end", "hydro_start", "hydro_end",
             "desc_start", "missing_image", "missing_hydro", "unk",
-            "note_start", "note_end",
         ) if k in special_token_ids]
         self.register_buffer("banned_ids", torch.tensor(banned, dtype=torch.long), persistent=False)
 
@@ -392,6 +391,7 @@ class FloodSLM(nn.Module):
         hydro_present: Optional[torch.Tensor] = None,
         text_targets: Optional[torch.Tensor] = None,   # (B, text_len+1)
         text_lengths: Optional[torch.Tensor] = None,    # (B,) actual lengths
+        loss_weights: Optional[torch.Tensor] = None,    # (B, text_len+1) per-token weights
         targets: Optional[torch.Tensor] = None,         # Convenience alias for text_targets
     ) -> Dict[str, torch.Tensor]:
         """
@@ -409,6 +409,7 @@ class FloodSLM(nn.Module):
             text_targets:    (B, text_len+1) shifted targets with EOS, padded with -100.
             text_lengths:    (B,) actual text lengths (currently unused; kept for
                              future padding-mask support).
+            loss_weights:    (B, text_len+1) per-token loss weights (e.g. 1.0 for facts, 1.5 for user text).
             targets:         Convenience alias for text_targets.
 
         Returns dict with keys:
@@ -464,13 +465,28 @@ class FloodSLM(nn.Module):
             if pred_end > T:
                 pred_end = T
                 text_targets = text_targets[:, :pred_end - pred_start]
+                if loss_weights is not None:
+                    loss_weights = loss_weights[:, :pred_end - pred_start]
 
             pred_logits = logits[:, pred_start:pred_end, :]
-            lm_loss = F.cross_entropy(
-                pred_logits.reshape(-1, self.cfg.vocab_size),
-                text_targets.reshape(-1),
-                ignore_index=-100,
-            )
+
+            if loss_weights is not None:
+                per_token_loss = F.cross_entropy(
+                    pred_logits.reshape(-1, self.cfg.vocab_size),
+                    text_targets.reshape(-1),
+                    ignore_index=-100,
+                    reduction="none",
+                )
+                w = loss_weights.reshape(-1)
+                valid_mask = (text_targets.reshape(-1) != -100)
+                valid_w = w * valid_mask.float()
+                lm_loss = (per_token_loss * valid_w).sum() / valid_w.sum().clamp(min=1e-6)
+            else:
+                lm_loss = F.cross_entropy(
+                    pred_logits.reshape(-1, self.cfg.vocab_size),
+                    text_targets.reshape(-1),
+                    ignore_index=-100,
+                )
             result["lm_loss"] = lm_loss
 
             # --- Confidence calibration loss (self-supervised) ---

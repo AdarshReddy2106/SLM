@@ -260,9 +260,9 @@ _DEPTH_CLASS_TO_TEXT = {v: k for k, v in _DEPTH_TEXT_TO_CLASS.items()}
 # ----------------------------------------------------------------------
 
 FACT_SLOTS = (
-    "severity", "peak_q_bin", "area_bin", "dominant_depth",
-    "volume_tier", "rising_limb_bin", "lag_time_bin",
-    "class5_tier", "class4_tier", "spatial_direction",
+    "severity", "peak_q_bin", "volume_tier",
+    "rising_limb_bin", "lag_time_bin", "area_bin",
+    "dominant_depth",
 )
 
 
@@ -271,8 +271,8 @@ def extract_all_facts(text: str) -> Dict[str, Optional[str]]:
     Parse a generated description and return a dict of extracted facts.
 
     Returns:
-        Dict with keys from FACT_SLOTS. Values are the extracted token
-        strings, or None if extraction failed (= hallucination / malformed).
+        Dict with keys from FACT_SLOTS (the 7 checkable factual slots).
+        Values are the extracted token strings, or None if extraction failed.
     """
     # 1. Paraphrase-grammar parser (handles every phrasing the model is trained on)
     facts = extract_facts_from_templates(text)
@@ -280,14 +280,11 @@ def extract_all_facts(text: str) -> Dict[str, Optional[str]]:
     legacy = {
         "severity": extract_severity,
         "peak_q_bin": extract_peak_q_bin,
-        "area_bin": extract_area_bin,
-        "dominant_depth": extract_dominant_depth,
         "volume_tier": extract_volume_tier,
         "rising_limb_bin": extract_rising_limb_bin,
         "lag_time_bin": extract_lag_time_bin,
-        "class5_tier": extract_class5_tier,
-        "class4_tier": extract_class4_tier,
-        "spatial_direction": extract_spatial_direction,
+        "area_bin": extract_area_bin,
+        "dominant_depth": extract_dominant_depth,
     }
     return {
         slot: (facts.get(slot) if facts.get(slot) is not None else fn(text))
@@ -348,11 +345,8 @@ def compare_facts(
         "extracted": pred_dom is not None,
     }
 
-    # Additional Physical & Structural Slots (Parts 2 & 3)
-    for slot in (
-        "volume_tier", "rising_limb_bin", "lag_time_bin",
-        "class5_tier", "class4_tier", "spatial_direction",
-    ):
+    # Additional Physical Slots (Volume, Rising Limb, Lag Time)
+    for slot in ("volume_tier", "rising_limb_bin", "lag_time_bin"):
         gt_val = ground_truth.get(slot)
         pred_val = predicted.get(slot)
         results[slot] = {
@@ -477,9 +471,6 @@ class FactEvaluator:
             ("volume_tier", VALID_VOLUME_BINS),
             ("rising_limb_bin", VALID_RISING_LIMB_BINS),
             ("lag_time_bin", VALID_LAG_TIME_BINS),
-            ("class5_tier", VALID_CLASS5_TIERS),
-            ("class4_tier", VALID_CLASS4_TIERS),
-            ("spatial_direction", VALID_SPATIAL_DIRECTIONS_SET),
         ]:
             classification[slot] = self._compute_classification_metrics(
                 per_sample, slot, categories
