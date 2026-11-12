@@ -14,8 +14,10 @@
 #        conda activate flood_slm
 #        pip install tokenizers
 #   3. Make sure these were uploaded with the code:
-#        user_notes/   (per-plan notes: user_notes/yearX/planY.txt)
-#        data/manifest.csv, BTP_FLOOD_DATA/
+#        scripts/, user_notes/generate_notes.py
+#        BTP_FLOOD_DATA/  (516 plans: plan1-10 + extra plan11+ per year,
+#                          plus new_samples_mapping.csv)
+#        data/manifest.csv (optional - rebuilt automatically if stale)
 #   4. If this file was edited on Windows, fix line endings:  sed -i 's/\r$//' submit_train.sh
 #
 # Submit:   sbatch submit_train.sh
@@ -32,7 +34,7 @@
 #SBATCH --cpus-per-task=8                      # CPU cores for preprocessing / data loading
 #SBATCH --gres=gpu:1                           # 1 GPU (required tag for the gpu partition)
 #SBATCH --mem=32G                              # Memory
-#SBATCH --time=02:00:00                        # 4000 iters ~20-25 min on one GPU; margin included
+#SBATCH --time=04:00:00                        # 516 samples: manifest rebuild + 4000 iters + larger val/test eval; margin included
 #SBATCH --output=logs/%x_%j.out                # logs/flood_slm_train_<jobid>.out
 #SBATCH --error=logs/%x_%j.err                 # logs/flood_slm_train_<jobid>.err
 
@@ -82,12 +84,18 @@ if [ $? -ne 0 ]; then
     exit 1
 fi
 
-# 4b. Manifest
+# 4b. Manifest — (re)build if missing OR if it does not cover every
+#     BTP_FLOOD_DATA/yearX/planY folder (e.g. a stale 100-sample manifest
+#     left over from before the extra plan11+ samples were added).
 if [ ! -f "data/manifest.csv" ] && [ -f "manifest.csv" ]; then
     cp manifest.csv data/manifest.csv
 fi
-if [ ! -f "data/manifest.csv" ]; then
-    echo "Manifest not found. Building manifest from BTP_FLOOD_DATA..."
+N_PLANS=$(ls -d BTP_FLOOD_DATA/year*/plan*/ 2>/dev/null | wc -l)
+N_ROWS=0
+[ -f "data/manifest.csv" ] && N_ROWS=$(( $(wc -l < data/manifest.csv) - 1 ))
+echo "Plan folders in BTP_FLOOD_DATA: $N_PLANS | samples in data/manifest.csv: $N_ROWS"
+if [ "$N_ROWS" -ne "$N_PLANS" ]; then
+    echo "Manifest missing or out of date. Building manifest from BTP_FLOOD_DATA..."
     python -m scripts.build_manifest || { echo "Error: manifest build failed!"; exit 1; }
 fi
 

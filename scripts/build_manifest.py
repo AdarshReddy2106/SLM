@@ -2,9 +2,13 @@
 build_manifest.py  —  Flood-Description SLM Manifest Builder
 =============================================================
 Reads:
-  1. images/year{Y}/plan{P}.jpeg   — 100 flood-depth colour-coded maps
-  2. Inputs_graphs.xlsx            — 10 sheets (one per year) with hourly
-                                     discharge hydrographs for 10 plans each
+  1. BTP_FLOOD_DATA/year{Y}/plan{P}/plan{P}.{jpeg,csv}
+       — flood-depth colour-coded maps + hourly discharge hydrographs.
+         Every year{Y}/plan{P} folder present is picked up (plans 1–10 are the
+         original scenarios; plan11+ are the additional interpolated samples,
+         see BTP_FLOOD_DATA/new_samples_mapping.csv).
+  2. Inputs_graphs.xlsx            — fallback for plans 1–10 only (10 sheets,
+                                     one per year) if a plan CSV is missing
 
 Produces:
   data/manifest.csv               — The master manifest linking every sample
@@ -283,6 +287,46 @@ def extract_hydrograph_features(wb, year_idx: int, plan_idx: int) -> dict:
     }
 
 
+def discover_plans(year_idx: int) -> list:
+    """Sorted plan numbers that have a folder under BTP_FLOOD_DATA/year{Y}/."""
+    year_dir = FLOOD_DATA_DIR / f"year{year_idx}"
+    if not year_dir.is_dir():
+        return []
+    return sorted(
+        int(p.name[4:]) for p in year_dir.iterdir()
+        if p.is_dir() and p.name.startswith("plan") and p.name[4:].isdigit()
+    )
+
+
+def discover_years() -> list:
+    """Sorted year numbers that have a folder under BTP_FLOOD_DATA/."""
+    if not FLOOD_DATA_DIR.is_dir():
+        return list(range(1, 11))
+    return sorted(
+        int(p.name[4:]) for p in FLOOD_DATA_DIR.iterdir()
+        if p.is_dir() and p.name.startswith("year") and p.name[4:].isdigit()
+    )
+
+
+_BASELINE_CACHE: dict = {}
+
+
+def _baseline_discharge_sum(year_idx: int) -> float:
+    """Sum of the year's plan1 (unscaled baseline) discharge series."""
+    if year_idx not in _BASELINE_CACHE:
+        total = 0.0
+        base_csv = FLOOD_DATA_DIR / f"year{year_idx}" / "plan1" / "plan1.csv"
+        if base_csv.exists():
+            with open(base_csv, "r", encoding="utf-8") as f:
+                for row in csv.DictReader(f):
+                    try:
+                        total += float(row.get("Discharge"))
+                    except (TypeError, ValueError):
+                        pass
+        _BASELINE_CACHE[year_idx] = total
+    return _BASELINE_CACHE[year_idx]
+
+
 def extract_hydrograph_from_csv(csv_path: Path, year_idx: int, plan_idx: int) -> dict:
     """
     Extract summary features from a plan's discharge hydrograph CSV (Time, Discharge)
@@ -348,8 +392,13 @@ def extract_hydrograph_from_csv(csv_path: Path, year_idx: int, plan_idx: int) ->
         recession_rate = 0.0
 
     station_header, _ = STATION_YEARS.get(year_idx, ("Thiruneermalai", 1976))
-    multipliers = [1.0, 0.2, 0.4, 0.6, 0.8, 1.2, 1.4, 1.6, 1.8, 2.0]
-    multiplier = multipliers[plan_idx - 1] if 1 <= plan_idx <= len(multipliers) else 1.0
+    # Scaling factor relative to the year's baseline (plan1) hydrograph, measured
+    # from the data so it is correct for every plan, including plan11+.
+    baseline_sum = _baseline_discharge_sum(year_idx)
+    if baseline_sum > 0:
+        multiplier = round(float(discharges.sum()) / baseline_sum, 2)
+    else:
+        multiplier = 1.0
 
     return {
         "station": station_header,
@@ -453,7 +502,7 @@ def generate_description(year: int, plan: int, hydro: dict, img_stats: dict,
     # Hydrograph description
     if multiplier != 1.0:
         desc_parts.append(
-            f"The hydrograph is scaled by a factor of {multiplier:.1f}× relative to "
+            f"The hydrograph is scaled by a factor of {multiplier:.2f}× relative to "
             f"the observed baseline discharge."
         )
 
@@ -557,8 +606,9 @@ def main():
 
     all_records = []
 
-    for year_idx in range(1, 11):
-        for plan_idx in range(1, 11):
+    for year_idx in discover_years():
+        plan_ids = discover_plans(year_idx) or list(range(1, 11))
+        for plan_idx in plan_ids:
             sample_id = f"year{year_idx}_plan{plan_idx}"
             
             # Candidate paths for the flood map
@@ -584,7 +634,7 @@ def main():
             csv_path = FLOOD_DATA_DIR / f"year{year_idx}" / f"plan{plan_idx}" / f"plan{plan_idx}.csv"
             if csv_path.exists():
                 hydro = extract_hydrograph_from_csv(csv_path, year_idx, plan_idx)
-            elif wb is not None:
+            elif wb is not None and plan_idx <= 10:  # workbook only holds plans 1–10
                 hydro = extract_hydrograph_features(wb, year_idx, plan_idx)
             else:
                 print(f"  ⚠ MISSING hydrograph data: year {year_idx}, plan {plan_idx}")

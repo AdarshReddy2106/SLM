@@ -11,7 +11,7 @@ consistent, actionable domain advisory notes formatted in 5 distinct patterns:
 
 All tokens are spaced lowercase (matching the Flood SLM tokenizer grammar).
 Outputs:
-  - user_notes/yearX/planY.txt (100 plan files)
+  - user_notes/yearX/planY.txt (one file per plan listed in data/manifest.csv)
   - user_notes/extra_corpus.txt (synthetic corpus for BPE tokenizer training)
 
 Usage:
@@ -111,7 +111,7 @@ def format_5pattern_note(
 
 
 def build_real_notes(overwrite: bool) -> int:
-    """Generates structured notes for all 100 plans based on manifest data."""
+    """Generates structured notes for every plan in the manifest."""
     rows = list(csv.DictReader(open(MANIFEST, encoding="utf-8")))
     written = 0
 

@@ -587,8 +587,9 @@ def prepare_flood_dataset():
     
     # 6. Verify Holdout Splits (Group by Year)
     years = [r["year"] for r in processed_records]
-    print(f"\nYear distribution: {sorted(list(set(years)))} (10 samples per year)")
-    print(f"Default Train Split: Years 1–8 ({years.count(1)*8} samples)")
+    per_year = {y: years.count(y) for y in sorted(set(years))}
+    print(f"\nYear distribution (samples per year): {per_year}")
+    print(f"Default Train Split: Years 1–8 ({sum(years.count(y) for y in range(1, 9))} samples)")
     print(f"Default Val Split:   Year 9  ({years.count(9)} samples)")
     print(f"Default Test Split:  Year 10 ({years.count(10)} samples)")
 
