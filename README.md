@@ -97,11 +97,11 @@ $$\mathcal{L}_{\text{LM}} = \frac{\sum_{t \in \text{valid}} w_t \cdot \left( -\l
 - **Padding**: Ignored via `ignore_index = -100`.
 
 ### 2. Confidence Calibration Loss ($\mathcal{L}_{\text{conf}}$)
-The auxiliary confidence head outputs $c_t \in (0, 1)$ via Sigmoid. The binary self-supervised ground truth $y^*_t$ reflects whether the model's argmax token prediction was correct:
+The auxiliary confidence head outputs $c_t \in (0, 1)$ via Sigmoid. The binary self-supervised ground truth $y^{\ast}_t \in \{0, 1\}$ equals $1$ when $\arg\max_{v} z_{t, v} = y_t$ (the model's top-1 prediction matches the target token) and $0$ otherwise:
 
-$$y^*_t = \begin{cases} 1 & \text{if } \arg\max_{v} z_{t, v} = y_t \\ 0 & \text{if } \arg\max_{v} z_{t, v} \ne y_t \end{cases}$$
-
-$$\mathcal{L}_{\text{conf}} = -\frac{1}{N_{\text{valid}}} \sum_{t \in \text{valid}} \left[ y^*_t \log(c_t) + (1 - y^*_t) \log(1 - c_t) \right]$$
+$$
+\mathcal{L}_{\text{conf}} = -\frac{1}{N_{\text{valid}}} \sum_{t \in \text{valid}} \left[ y^{\ast}_t \log(c_t) + (1 - y^{\ast}_t) \log(1 - c_t) \right]
+$$
 
 ---
 
@@ -174,19 +174,21 @@ pip install tokenizers numpy pillow pandas
 
 ---
 
-## Execution Workflow
+## How to Run
 
-### 1. Data Compilation & Tokenizer Training
-Extracts flood map patch grids, resamples hydrographs, generates standardized telemetry notes, fits the 848-token BPE tokenizer, and compiles `data/processed_dataset.pt`:
+Run the commands below in order from the repository root (`SLM/`):
 
 ```bash
+# 1. (Optional) Rebuild master manifest from BTP_FLOOD_DATA/
+python -m scripts.build_manifest
+
+# 2. Generate 5-pattern emergency telemetry notes and BPE corpus
+python user_notes/generate_notes.py --overwrite
+
+# 3. Compile dataset tensors and train the 848-token BPE tokenizer
 python -m scripts.prepare_dataset
-```
 
-### 2. Model Training
-Runs multimodal training with gradient accumulation, modality dropout, and cosine learning rate decay:
-
-```bash
+# 4. Train FloodSLM
 python -m scripts.train \
     --batch_size 16 \
     --gradient_accumulation_steps 2 \
@@ -194,26 +196,15 @@ python -m scripts.train \
     --min_learning_rate 3e-5 \
     --max_iters 4000 \
     --warmup_iters 200 \
+    --lr_decay_iters 4000 \
     --eval_interval 200 \
     --modality_dropout_prob 0.20 \
     --user_text_weight 1.5 \
+    --seed 42 \
     --checkpoint_dir "models/checkpoints" \
     --log_dir "logs"
-```
 
-### 3. Cluster Submission via SLURM
-A ready-to-use SLURM batch script is included for GPU-equipped HPC clusters. It handles data extraction, manifest verification, note generation, dataset compilation, training, and evaluation in a single job:
-
-```bash
-sed -i 's/\r$//' submit_train.sh
-sbatch submit_train.sh
-squeue --me
-```
-
-### 4. Downstream Evaluation Across Scenarios
-Evaluates the best checkpoint against the held-out Year 10 test set across all three operational scenarios (*Both Modalities*, *Image Only*, *Hydrograph Only*):
-
-```bash
+# 5. Evaluate best checkpoint on held-out Year 10 (Both, Image-Only, Hydro-Only)
 python -m scripts.evaluate \
     --checkpoint "models/checkpoints/best_model.pt" \
     --dataset_path "data/processed_dataset.pt" \
@@ -221,13 +212,17 @@ python -m scripts.evaluate \
     --output_report "logs/evaluation_report.md" \
     --test_years 10 \
     --max_new_tokens 250
+
+# 6. Run robustness unit tests
+python -m unittest tests/test_robustness.py
 ```
 
-### 5. Robustness Testing
-Executes unit tests covering modality dropout ratios, embedding consistency, forward pass integrity, and uncertainty calibration:
+If running on a SLURM GPU cluster, you can submit steps 1–5 as a single batch job:
 
 ```bash
-python -m unittest tests/test_robustness.py
+sed -i 's/\r$//' submit_train.sh
+sbatch submit_train.sh
+squeue --me
 ```
 
 ---
